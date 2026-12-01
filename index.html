@@ -23,12 +23,15 @@
                 </div>
                 <div>
                     <h1 class="font-bold text-lg leading-tight text-white">PreachCut</h1>
-                    <p class="text-xs text-slate-400" data-i18n="subtitle">Local AI Sermon Video Editor</p>
+                    <p class="text-xs text-slate-400" data-i18n="subtitle">Lokaler KI Predigt-Video-Editor</p>
                 </div>
             </div>
 
-            <!-- UI Language Switcher -->
             <div class="flex items-center gap-3">
+                <button onclick="resetAll()" class="px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900/80 hover:bg-slate-800 text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-rotate-left text-slate-400"></i>
+                    <span data-i18n="reset_btn">Zurücksetzen</span>
+                </button>
                 <div class="flex bg-slate-900 p-1 rounded-xl border border-slate-800 text-xs">
                     <button id="ui-lang-de" onclick="setUILanguage('de')" class="px-3 py-1 rounded-lg font-semibold bg-indigo-600 text-white transition">DE</button>
                     <button id="ui-lang-en" onclick="setUILanguage('en')" class="px-3 py-1 rounded-lg font-semibold text-slate-400 hover:text-white transition">EN</button>
@@ -39,81 +42,96 @@
 
     <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 w-full space-y-8">
 
-        <!-- Section 1: Upload & Language Selection -->
         <section class="glass-panel rounded-2xl p-6 shadow-xl space-y-6">
             <div>
                 <h2 class="text-xl font-bold text-white flex items-center gap-2">
                     <i class="fa-solid fa-cloud-arrow-up text-indigo-400"></i>
-                    <span data-i18n="sec1_title">1. Video & Audio Recognition Settings</span>
+                    <span data-i18n="sec1_title">1. Video & Sprach-Einstellungen</span>
                 </h2>
-                <p class="text-sm text-slate-400" data-i18n="sec1_desc">Upload your sermon video and select the speaker's language for AI reference detection.</p>
+                <p class="text-sm text-slate-400" data-i18n="sec1_desc">Lade das Video hoch und wähle die Sprachkonfiguration des Predigers aus.</p>
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div class="lg:col-span-2 space-y-4">
                     <div id="video-dropzone" onclick="document.getElementById('video-input').click()" 
-                         class="border-2 border-dashed border-slate-700 hover:border-indigo-500 rounded-xl p-8 text-center bg-slate-900/40 cursor-pointer transition flex flex-col items-center justify-center min-h-[200px]">
+                         class="border-2 border-dashed border-slate-700 hover:border-indigo-500 rounded-xl p-6 text-center bg-slate-900/40 cursor-pointer transition flex flex-col items-center justify-center min-h-[220px] relative overflow-hidden">
                         <input type="file" id="video-input" accept="video/*" class="hidden" onchange="handleVideoSelect(event)">
+                        
                         <div id="dropzone-prompt" class="space-y-3">
                             <div class="w-16 h-16 rounded-full bg-slate-800 text-indigo-400 flex items-center justify-center mx-auto">
                                 <i class="fa-solid fa-video text-2xl"></i>
                             </div>
-                            <p class="text-base font-semibold text-slate-200"><span data-i18n="dropzone_text">Drag sermon video here or</span> <span class="text-indigo-400 hover:underline" data-i18n="browse">browse</span></p>
+                            <p class="text-base font-semibold text-slate-200"><span data-i18n="dropzone_text">Predigtvideo hierher ziehen oder</span> <span class="text-indigo-400 hover:underline" data-i18n="browse">durchsuchen</span></p>
                         </div>
-                        <div id="selected-video-info" class="hidden w-full flex items-center justify-between bg-slate-800 p-4 rounded-lg border border-slate-700">
-                            <p id="video-filename" class="text-sm font-semibold text-slate-200 truncate">Predigt.mp4</p>
-                            <button onclick="event.stopPropagation(); removeVideo();" class="text-slate-400 hover:text-red-400"><i class="fa-solid fa-xmark text-lg"></i></button>
+
+                        <div id="selected-video-info" class="hidden w-full flex items-center justify-between bg-slate-900/90 p-3 rounded-xl border border-slate-700">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <video id="video-thumbnail" class="w-16 h-12 object-cover rounded-lg bg-black border border-slate-700 shrink-0"></video>
+                                <p id="video-filename" class="text-sm font-semibold text-slate-200 truncate text-left">Predigt.mp4</p>
+                            </div>
+                            <button onclick="event.stopPropagation(); removeVideo();" class="p-2 text-slate-400 hover:text-red-400 shrink-0"><i class="fa-solid fa-xmark text-lg"></i></button>
                         </div>
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div onclick="document.getElementById('intro-input').click()" class="border border-dashed border-slate-700 rounded-xl p-3 bg-slate-900/30 cursor-pointer flex items-center gap-3">
-                            <input type="file" id="intro-input" accept="video/*" class="hidden" onchange="handleIntroSelect(event)">
-                            <i class="fa-solid fa-play text-slate-400"></i>
-                            <span id="intro-label" class="text-xs text-slate-300 truncate" data-i18n="intro_optional">Intro Video (optional)</span>
+                        <div onclick="document.getElementById('intro-input').click()" class="border border-dashed border-slate-700 rounded-xl p-3 bg-slate-900/30 cursor-pointer flex items-center justify-between gap-3">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <input type="file" id="intro-input" accept="video/*" class="hidden" onchange="handleIntroSelect(event)">
+                                <i class="fa-solid fa-play text-slate-400"></i>
+                                <span id="intro-label" class="text-xs text-slate-300 truncate" data-i18n="intro_optional">Intro Video (optional)</span>
+                            </div>
+                            <button id="intro-clear-btn" onclick="event.stopPropagation(); clearIntro();" class="hidden text-slate-400 hover:text-red-400"><i class="fa-solid fa-xmark"></i></button>
                         </div>
-                        <div onclick="document.getElementById('outro-input').click()" class="border border-dashed border-slate-700 rounded-xl p-3 bg-slate-900/30 cursor-pointer flex items-center gap-3">
-                            <input type="file" id="outro-input" accept="video/*" class="hidden" onchange="handleOutroSelect(event)">
-                            <i class="fa-solid fa-flag-checkered text-slate-400"></i>
-                            <span id="outro-label" class="text-xs text-slate-300 truncate" data-i18n="outro_optional">Outro Video (optional)</span>
+                        <div onclick="document.getElementById('outro-input').click()" class="border border-dashed border-slate-700 rounded-xl p-3 bg-slate-900/30 cursor-pointer flex items-center justify-between gap-3">
+                            <div class="flex items-center gap-3 min-w-0">
+                                <input type="file" id="outro-input" accept="video/*" class="hidden" onchange="handleOutroSelect(event)">
+                                <i class="fa-solid fa-flag-checkered text-slate-400"></i>
+                                <span id="outro-label" class="text-xs text-slate-300 truncate" data-i18n="outro_optional">Outro Video (optional)</span>
+                            </div>
+                            <button id="outro-clear-btn" onclick="event.stopPropagation(); clearOutro();" class="hidden text-slate-400 hover:text-red-400"><i class="fa-solid fa-xmark"></i></button>
                         </div>
                     </div>
                 </div>
 
                 <div class="space-y-4 flex flex-col justify-between">
                     <div class="space-y-3">
-                        <!-- Dynamic Audio Recognition Language Selector -->
                         <div>
                             <label class="block text-xs font-bold uppercase text-slate-300 mb-1.5 flex items-center gap-1.5">
                                 <i class="fa-solid fa-language text-indigo-400"></i>
-                                <span data-i18n="audio_lang_label">Speech & Reference Language</span>
+                                <span data-i18n="audio_lang_label">Erkennungssprache (Audio & Bibelstellen)</span>
                             </label>
-                            <select id="audio-language-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-semibold">
-                                <!-- Populated dynamically from /languages/ -->
-                            </select>
+                            <select id="audio-language-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-semibold"></select>
+                        </div>
+
+                        <!-- NEU: Persistent Custom Tags Input -->
+                        <div>
+                            <label class="block text-xs font-bold uppercase text-slate-300 mb-1.5 flex items-center gap-1.5">
+                                <i class="fa-solid fa-tags text-indigo-400"></i>
+                                <span data-i18n="custom_tags_label">Zusätzliche Erkennungs-Tags (z.B. Merksatz)</span>
+                            </label>
+                            <input type="text" id="custom-tags-input" oninput="saveCustomTags()" placeholder="Merksatz, Punkt, Gedanke..." class="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-indigo-500">
                         </div>
 
                         <div>
-                            <label class="block text-xs font-bold uppercase text-slate-300 mb-1.5" data-i18n="prompt_label">AI Context (optional)</label>
-                            <textarea id="ai-prompt-input" rows="2" placeholder="E.g. Sermon about Romans 8..." class="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"></textarea>
+                            <label class="block text-xs font-bold uppercase text-slate-300 mb-1.5" data-i18n="prompt_label">KI-Kontext (optional)</label>
+                            <textarea id="ai-prompt-input" rows="2" data-i18n-placeholder="prompt_placeholder" placeholder="Z. B. Predigt über Römer 8..." class="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"></textarea>
                         </div>
 
-                        <!-- Wiederhergestellte Checkboxen -->
                         <div class="space-y-2 pt-1 border-t border-slate-800">
                             <label class="flex items-center gap-2.5 cursor-pointer">
                                 <input type="checkbox" id="force-retranscribe-check" class="w-4 h-4 rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 bg-slate-900">
-                                <span class="text-xs text-slate-300" data-i18n="force_retranscribe_label">Ignore transcription cache (Force re-analysis)</span>
+                                <span class="text-xs text-slate-300" data-i18n="force_retranscribe_label">Transkriptions-Cache ignorieren (Erneute KI-Analyse)</span>
                             </label>
                             <label class="flex items-center gap-2.5 cursor-pointer">
                                 <input type="checkbox" id="face-tracking-check" checked class="w-4 h-4 rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 bg-slate-900">
-                                <span class="text-xs text-slate-300" data-i18n="face_tracking_label">Use face tracking for 9:16 social short</span>
+                                <span class="text-xs text-slate-300" data-i18n="face_tracking_label">Gesichtserkennung für 9:16 Social Short nutzen</span>
                             </label>
                         </div>
                     </div>
 
                     <div class="space-y-2 pt-2">
-                        <button id="start-analysis-btn" onclick="startAIAnalysis()" disabled class="w-full py-3.5 bg-indigo-600 disabled:bg-slate-800 disabled:text-slate-600 text-white font-semibold rounded-xl transition" data-i18n="start_analysis">
-                            Start AI Analysis
+                        <button id="start-analysis-btn" onclick="startAIAnalysis()" disabled class="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-600 text-white font-semibold rounded-xl transition" data-i18n="start_analysis">
+                            High-Speed Analyse starten
                         </button>
                     </div>
                 </div>
@@ -122,9 +140,15 @@
 
         <!-- Section 2: Progress -->
         <section id="ai-progress-section" class="hidden glass-panel rounded-2xl p-6 shadow-xl border border-indigo-500/30 space-y-4">
-            <div class="flex items-center justify-between">
-                <h3 id="ai-status-title" class="font-semibold text-slate-200">Analyzing Audio...</h3>
-                <span id="ai-status-percent" class="text-sm font-bold text-indigo-400">0%</span>
+            <div class="flex items-center justify-between gap-4">
+                <h3 id="ai-status-title" class="font-semibold text-slate-200">Analysiere Audio...</h3>
+                <div class="flex items-center gap-4">
+                    <span id="ai-status-percent" class="text-sm font-bold text-indigo-400">0%</span>
+                    <button onclick="cancelActiveJob()" class="px-3.5 py-1.5 bg-red-600/90 hover:bg-red-500 text-white text-xs font-semibold rounded-lg transition flex items-center gap-1.5">
+                        <i class="fa-solid fa-stop"></i>
+                        <span data-i18n="cancel_btn">Abbrechen</span>
+                    </button>
+                </div>
             </div>
             <div class="w-full bg-slate-800 h-2.5 rounded-full overflow-hidden">
                 <div id="ai-progress-bar" class="bg-indigo-500 h-full w-0 transition-all duration-300"></div>
@@ -135,32 +159,104 @@
         <section id="editor-workspace" class="hidden glass-panel rounded-2xl p-6 shadow-xl space-y-6">
             <div class="flex items-center justify-between">
                 <div>
-                    <h2 class="text-xl font-bold text-white" data-i18n="sec2_title">2. Detected Verses & Slides</h2>
+                    <h2 class="text-xl font-bold text-white" data-i18n="sec2_title">2. Erkannte Bibelverse & Merksätze</h2>
                 </div>
+                <button onclick="resetEditorOnly()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold rounded-xl transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-arrow-left"></i>
+                    <span data-i18n="back_step_btn">Zurück & neu starten</span>
+                </button>
             </div>
 
-            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
                 <video id="preview-video" controls class="w-full rounded-lg max-h-[340px] bg-black border border-slate-800"></video>
+                <div class="flex justify-end">
+                    <button onclick="captureCurrentFrameAsThumbnail()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-xs font-semibold text-sky-400 hover:text-sky-300 transition flex items-center gap-2">
+                        <i class="fa-solid fa-camera"></i>
+                        <span data-i18n="capture_frame_btn">Aktuellen Video-Frame als Thumbnail speichern</span>
+                    </button>
+                </div>
             </div>
 
             <div id="verse-list" class="space-y-4"></div>
 
-            <button onclick="renderFinalVideos()" class="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl shadow-lg transition" data-i18n="render_btn">
-                Render Videos
-            </button>
+            <div class="flex flex-col sm:flex-row gap-3">
+                <button onclick="renderFinalVideos()" class="flex-1 py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl shadow-lg transition" data-i18n="render_btn">
+                    Videos jetzt schneiden & rendern
+                </button>
+                <button onclick="resetAll()" class="px-6 py-3.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 font-semibold rounded-xl transition" data-i18n="reset_btn">
+                    Zurücksetzen
+                </button>
+            </div>
+        </section>
+
+        <!-- Section 4: Results -->
+        <section id="results-section" class="hidden glass-panel rounded-2xl p-6 shadow-xl border border-emerald-500/30 space-y-6">
+            <div class="flex items-center justify-between">
+                <h2 class="text-xl font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-circle-check text-emerald-400"></i>
+                    <span data-i18n="sec3_title">3. Fertige Videos & YouTube-Thumbnail</span>
+                </h2>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div id="thumbnail-result-card" class="hidden bg-slate-900/90 border border-slate-800 rounded-xl p-4 flex flex-col justify-between space-y-3">
+                    <div class="space-y-2">
+                        <span class="text-xs font-bold uppercase text-sky-400 flex items-center gap-1.5">
+                            <i class="fa-solid fa-image"></i>
+                            <span data-i18n="thumb_card_title">YouTube Thumbnail (Beste Szene)</span>
+                        </span>
+                        <img id="best-thumbnail-preview" src="" alt="Best Speaker Scene" class="w-full h-36 object-cover rounded-lg border border-slate-700 bg-black">
+                    </div>
+                    <a id="download-thumb-link" href="/output/Sermon_Thumbnail_Best_Scene.jpg" download="Sermon_Thumbnail_Best_Scene.jpg" class="w-full py-2.5 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-lg text-center transition flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-download"></i>
+                        <span data-i18n="download_thumb_btn">Thumbnail herunterladen (.jpg)</span>
+                    </a>
+                </div>
+
+                <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 flex flex-col justify-between space-y-3">
+                    <div class="space-y-2">
+                        <span class="text-xs font-bold uppercase text-indigo-400 flex items-center gap-1.5">
+                            <i class="fa-solid fa-film"></i>
+                            <span data-i18n="long_card_title">YouTube Langversion (16:9)</span>
+                        </span>
+                        <p class="text-xs text-slate-400" data-i18n="long_card_desc">Fertig geschnittene Predigt inklusive Intro, Folien und Outro.</p>
+                    </div>
+                    <a href="/output/Sermon_Longversion_16x9.mp4" download="Sermon_Longversion_16x9.mp4" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg text-center transition flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-download"></i>
+                        <span data-i18n="download_long_btn">Langversion herunterladen (.mp4)</span>
+                    </a>
+                </div>
+
+                <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 flex flex-col justify-between space-y-3">
+                    <div class="space-y-2">
+                        <span class="text-xs font-bold uppercase text-purple-400 flex items-center gap-1.5">
+                            <i class="fa-solid fa-mobile-screen"></i>
+                            <span data-i18n="short_card_title">Social Media Short (9:16)</span>
+                        </span>
+                        <p class="text-xs text-slate-400" data-i18n="short_card_desc">Hochkant-Highlight-Clip für YouTube Shorts, Reels & TikTok.</p>
+                    </div>
+                    <a href="/output/Sermon_Highlight_Short_9x16.mp4" download="Sermon_Highlight_Short_9x16.mp4" class="w-full py-2.5 bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold rounded-lg text-center transition flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-download"></i>
+                        <span data-i18n="download_short_btn">Short herunterladen (.mp4)</span>
+                    </a>
+                </div>
+            </div>
         </section>
 
     </main>
 
     <script>
-        const SID = "session_" + Math.random().toString(36).substring(2, 9);
-        let uploadedVideoFile = null, versesData = [];
-        
+        let SID = "session_" + Math.random().toString(36).substring(2, 9);
+        let uploadedVideoFile = null, uploadedIntroFile = null, uploadedOutroFile = null;
+        let activeInterval = null, currentJobId = null, isCancelled = false;
         let currentUILang = localStorage.getItem('preachcut_ui_lang') || 'de';
 
         const i18n = {
             de: {
                 subtitle: "Lokaler KI Predigt-Video-Editor",
+                reset_btn: "Zurücksetzen",
+                cancel_btn: "Abbrechen",
+                back_step_btn: "Zurück & neu starten",
                 sec1_title: "1. Video & Sprach-Einstellungen",
                 sec1_desc: "Lade das Video hoch und wähle die Sprachkonfiguration des Predigers aus.",
                 dropzone_text: "Predigtvideo hierher ziehen oder",
@@ -168,15 +264,31 @@
                 intro_optional: "Intro Video (optional)",
                 outro_optional: "Outro Video (optional)",
                 audio_lang_label: "Erkennungssprache (Audio & Bibelstellen)",
+                custom_tags_label: "Zusätzliche Erkennungs-Tags (z.B. Merksatz)",
                 prompt_label: "KI-Kontext (optional)",
+                prompt_placeholder: "Z. B. Predigt über Römer 8...",
                 force_retranscribe_label: "Transkriptions-Cache ignorieren (Erneute KI-Analyse)",
                 face_tracking_label: "Gesichtserkennung für 9:16 Social Short nutzen",
                 start_analysis: "High-Speed Analyse starten",
+                uploading_msg: "Lade Video hoch...",
                 sec2_title: "2. Erkannte Bibelverse & Merksätze",
-                render_btn: "Videos jetzt schneiden & rendern"
+                capture_frame_btn: "Aktuellen Video-Frame als Thumbnail speichern",
+                render_btn: "Videos jetzt schneiden & rendern",
+                sec3_title: "3. Fertige Videos & YouTube-Thumbnail",
+                thumb_card_title: "YouTube Thumbnail (Beste Szene)",
+                download_thumb_btn: "Thumbnail herunterladen (.jpg)",
+                long_card_title: "YouTube Langversion (16:9)",
+                long_card_desc: "Fertig geschnittene Predigt inklusive Intro, Folien und Outro.",
+                download_long_btn: "Langversion herunterladen (.mp4)",
+                short_card_title: "Social Media Short (9:16)",
+                short_card_desc: "Hochkant-Highlight-Clip für YouTube Shorts, Reels & TikTok.",
+                download_short_btn: "Short herunterladen (.mp4)"
             },
             en: {
                 subtitle: "Local AI Sermon Video Editor",
+                reset_btn: "Reset",
+                cancel_btn: "Cancel",
+                back_step_btn: "Back & Restart",
                 sec1_title: "1. Video & Language Settings",
                 sec1_desc: "Upload sermon video and select the speaker's language profile.",
                 dropzone_text: "Drag sermon video here or",
@@ -184,12 +296,25 @@
                 intro_optional: "Intro Video (optional)",
                 outro_optional: "Outro Video (optional)",
                 audio_lang_label: "Recognition Language (Audio & Verses)",
+                custom_tags_label: "Additional Recognition Tags (e.g. Merksatz)",
                 prompt_label: "AI Context (optional)",
+                prompt_placeholder: "E.g. Sermon about Romans 8...",
                 force_retranscribe_label: "Ignore transcription cache (Force re-analysis)",
                 face_tracking_label: "Use face tracking for 9:16 social short",
                 start_analysis: "Start AI Analysis",
+                uploading_msg: "Uploading video...",
                 sec2_title: "2. Detected Bible Verses & Slides",
-                render_btn: "Render Videos Now"
+                capture_frame_btn: "Save Current Video Frame as Thumbnail",
+                render_btn: "Render Videos Now",
+                sec3_title: "3. Rendered Videos & YouTube Thumbnail",
+                thumb_card_title: "YouTube Thumbnail (Best Scene)",
+                download_thumb_btn: "Download Thumbnail (.jpg)",
+                long_card_title: "YouTube Long Version (16:9)",
+                long_card_desc: "Edited sermon including intro, slides, and outro.",
+                download_long_btn: "Download Long Version (.mp4)",
+                short_card_title: "Social Media Short (9:16)",
+                short_card_desc: "Vertical highlight clip for YouTube Shorts, Reels & TikTok.",
+                download_short_btn: "Download Short (.mp4)"
             }
         };
 
@@ -201,8 +326,30 @@
                 const key = el.getAttribute('data-i18n');
                 if (i18n[lang] && i18n[lang][key]) el.innerText = i18n[lang][key];
             });
+
+            document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+                const key = el.getAttribute('data-i18n-placeholder');
+                if (i18n[lang] && i18n[lang][key]) el.placeholder = i18n[lang][key];
+            });
+
             document.getElementById('ui-lang-de').className = lang === 'de' ? 'px-3 py-1 rounded-lg font-semibold bg-indigo-600 text-white transition' : 'px-3 py-1 rounded-lg font-semibold text-slate-400 hover:text-white transition';
             document.getElementById('ui-lang-en').className = lang === 'en' ? 'px-3 py-1 rounded-lg font-semibold bg-indigo-600 text-white transition' : 'px-3 py-1 rounded-lg font-semibold text-slate-400 hover:text-white transition';
+        }
+
+        function saveCustomTags() {
+            const tags = document.getElementById('custom-tags-input').value;
+            localStorage.setItem('preachcut_custom_tags', tags);
+        }
+
+        function loadCustomTags() {
+            const savedTags = localStorage.getItem('preachcut_custom_tags');
+            if (savedTags !== null) {
+                document.getElementById('custom-tags-input').value = savedTags;
+            } else {
+                // Default suggestion for first time test run
+                document.getElementById('custom-tags-input').value = "Merksatz, Punkt, Gedanke";
+                saveCustomTags();
+            }
         }
 
         async function loadAvailableLanguages() {
@@ -231,29 +378,148 @@
                 document.getElementById('dropzone-prompt').classList.add('hidden');
                 document.getElementById('selected-video-info').classList.remove('hidden');
                 document.getElementById('video-filename').innerText = file.name;
+                
+                const thumbVideo = document.getElementById('video-thumbnail');
+                thumbVideo.src = URL.createObjectURL(file);
+                thumbVideo.currentTime = 1.0;
+
                 document.getElementById('start-analysis-btn').disabled = false;
             }
         }
 
         function removeVideo() {
             uploadedVideoFile = null;
+            document.getElementById('video-input').value = "";
+            document.getElementById('video-thumbnail').removeAttribute('src');
             document.getElementById('dropzone-prompt').classList.remove('hidden');
             document.getElementById('selected-video-info').classList.add('hidden');
             document.getElementById('start-analysis-btn').disabled = true;
         }
 
+        function handleIntroSelect(event) {
+            const file = event.target.files[0];
+            if (file) {
+                uploadedIntroFile = file;
+                document.getElementById('intro-label').innerText = file.name;
+                document.getElementById('intro-clear-btn').classList.remove('hidden');
+            }
+        }
+
+        function clearIntro() {
+            uploadedIntroFile = null;
+            document.getElementById('intro-input').value = "";
+            document.getElementById('intro-label').innerText = i18n[currentUILang].intro_optional;
+            document.getElementById('intro-clear-btn').classList.add('hidden');
+        }
+
+        function handleOutroSelect(event) {
+            const file = event.target.files[0];
+            if (file) {
+                uploadedOutroFile = file;
+                document.getElementById('outro-label').innerText = file.name;
+                document.getElementById('outro-clear-btn').classList.remove('hidden');
+            }
+        }
+
+        function clearOutro() {
+            uploadedOutroFile = null;
+            document.getElementById('outro-input').value = "";
+            document.getElementById('outro-label').innerText = i18n[currentUILang].outro_optional;
+            document.getElementById('outro-clear-btn').classList.add('hidden');
+        }
+
+        function captureCurrentFrameAsThumbnail() {
+            const video = document.getElementById('preview-video');
+            if (!video || !video.videoWidth) return;
+            const canvas = document.createElement('canvas');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+            canvas.toBlob(blob => {
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `Sermon_Thumbnail_${Math.round(video.currentTime)}s.jpg`;
+                a.click();
+                URL.revokeObjectURL(url);
+            }, 'image/jpeg', 0.95);
+        }
+
+        async function cancelActiveJob() {
+            isCancelled = true;
+            if (activeInterval) {
+                clearInterval(activeInterval);
+                activeInterval = null;
+            }
+            if (currentJobId) {
+                try {
+                    await fetch(`/cancel/${currentJobId}`, { method: 'POST' });
+                } catch(e) {}
+                currentJobId = null;
+            }
+            document.getElementById('ai-progress-section').classList.add('hidden');
+            document.getElementById('ai-progress-bar').style.width = '0%';
+            document.getElementById('ai-status-percent').innerText = '0%';
+            if (uploadedVideoFile) {
+                document.getElementById('start-analysis-btn').disabled = false;
+            }
+        }
+
+        function resetEditorOnly() {
+            cancelActiveJob();
+            document.getElementById('editor-workspace').classList.add('hidden');
+            document.getElementById('results-section').classList.add('hidden');
+            document.getElementById('preview-video').pause();
+            document.getElementById('preview-video').removeAttribute('src');
+            document.getElementById('verse-list').innerHTML = '';
+        }
+
+        function resetAll() {
+            resetEditorOnly();
+            removeVideo();
+            clearIntro();
+            clearOutro();
+            document.getElementById('ai-prompt-input').value = '';
+            document.getElementById('force-retranscribe-check').checked = false;
+            document.getElementById('face-tracking-check').checked = true;
+            SID = "session_" + Math.random().toString(36).substring(2, 9);
+        }
+
         async function startAIAnalysis() {
             if (!uploadedVideoFile) return;
+            isCancelled = false;
+            document.getElementById('start-analysis-btn').disabled = true;
+            document.getElementById('editor-workspace').classList.add('hidden');
+            document.getElementById('results-section').classList.add('hidden');
             document.getElementById('ai-progress-section').classList.remove('hidden');
+            document.getElementById('ai-status-title').innerText = i18n[currentUILang].uploading_msg;
+            document.getElementById('ai-progress-bar').style.width = '0%';
+            document.getElementById('ai-status-percent').innerText = '0%';
 
             const ext = uploadedVideoFile.name.substring(uploadedVideoFile.name.lastIndexOf('.'));
             await uploadFileStream(uploadedVideoFile, "video" + ext);
+            if (isCancelled) return;
+
+            if (uploadedIntroFile) {
+                const iExt = uploadedIntroFile.name.substring(uploadedIntroFile.name.lastIndexOf('.'));
+                await uploadFileStream(uploadedIntroFile, "intro" + iExt);
+                if (isCancelled) return;
+            }
+
+            if (uploadedOutroFile) {
+                const oExt = uploadedOutroFile.name.substring(uploadedOutroFile.name.lastIndexOf('.'));
+                await uploadFileStream(uploadedOutroFile, "outro" + oExt);
+                if (isCancelled) return;
+            }
 
             const selectedAudioLang = document.getElementById('audio-language-select').value;
             const promptText = document.getElementById('ai-prompt-input').value.trim();
+            const customTagsText = document.getElementById('custom-tags-input').value.trim();
             const forceRetranscribe = document.getElementById('force-retranscribe-check').checked;
 
             const jid = SID + "a";
+            currentJobId = jid;
+
             await fetch('/analyze', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -261,31 +527,108 @@
                     sid: SID, 
                     jid: jid, 
                     language: selectedAudioLang, 
+                    ui_lang: currentUILang,
                     prompt: promptText,
+                    custom_tags: customTagsText,
                     force_retranscribe: forceRetranscribe 
                 })
             });
 
-            const activeInterval = setInterval(async () => {
+            if (isCancelled) return;
+
+            activeInterval = setInterval(async () => {
+                if (isCancelled) {
+                    clearInterval(activeInterval);
+                    return;
+                }
                 try {
                     const res = await fetch(`/status/${jid}`);
                     const data = await res.json();
-                    document.getElementById('ai-status-title').innerText = data.msg || "Analyzing...";
+                    document.getElementById('ai-status-title').innerText = data.msg || "...";
                     const pct = Math.round(data.pct || 0);
                     document.getElementById('ai-progress-bar').style.width = pct + '%';
                     document.getElementById('ai-status-percent').innerText = pct + '%';
 
                     if (data.state === 'done') {
                         clearInterval(activeInterval);
+                        activeInterval = null;
+                        currentJobId = null;
+                        document.getElementById('start-analysis-btn').disabled = false;
                         document.getElementById('ai-progress-section').classList.add('hidden');
                         document.getElementById('preview-video').src = `/video/${SID}`;
                         document.getElementById('editor-workspace').classList.remove('hidden');
+                    } else if (data.state === 'error' || data.state === 'cancelled') {
+                        clearInterval(activeInterval);
+                        activeInterval = null;
+                        currentJobId = null;
+                        document.getElementById('start-analysis-btn').disabled = false;
+                        document.getElementById('ai-progress-section').classList.add('hidden');
+                    }
+                } catch(e) {}
+            }, 1000);
+        }
+
+        async function renderFinalVideos() {
+            isCancelled = false;
+            document.getElementById('results-section').classList.add('hidden');
+            document.getElementById('ai-progress-section').classList.remove('hidden');
+            document.getElementById('ai-progress-bar').style.width = '0%';
+            document.getElementById('ai-status-percent').innerText = '0%';
+
+            const jid = SID + "r";
+            currentJobId = jid;
+
+            await fetch('/process', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    sid: SID,
+                    jid: jid,
+                    ui_lang: currentUILang,
+                    face_tracking: document.getElementById('face-tracking-check').checked,
+                    items: []
+                })
+            });
+
+            activeInterval = setInterval(async () => {
+                if (isCancelled) {
+                    clearInterval(activeInterval);
+                    return;
+                }
+                try {
+                    const res = await fetch(`/status/${jid}`);
+                    const data = await res.json();
+                    document.getElementById('ai-status-title').innerText = data.msg || "...";
+                    const pct = Math.round(data.pct || 0);
+                    document.getElementById('ai-progress-bar').style.width = pct + '%';
+                    document.getElementById('ai-status-percent').innerText = pct + '%';
+
+                    if (data.state === 'done') {
+                        clearInterval(activeInterval);
+                        activeInterval = null;
+                        currentJobId = null;
+                        document.getElementById('ai-progress-section').classList.add('hidden');
+                        
+                        if (data.thumbnail) {
+                            const thumbUrl = `/output/${data.thumbnail}?inline=1&t=${Date.now()}`;
+                            document.getElementById('best-thumbnail-preview').src = thumbUrl;
+                            document.getElementById('thumbnail-result-card').classList.remove('hidden');
+                        } else {
+                            document.getElementById('thumbnail-result-card').classList.add('hidden');
+                        }
+                        document.getElementById('results-section').classList.remove('hidden');
+                    } else if (data.state === 'error' || data.state === 'cancelled') {
+                        clearInterval(activeInterval);
+                        activeInterval = null;
+                        currentJobId = null;
+                        document.getElementById('ai-progress-section').classList.add('hidden');
                     }
                 } catch(e) {}
             }, 1000);
         }
 
         setUILanguage(currentUILang);
+        loadCustomTags();
         loadAvailableLanguages();
     </script>
 </body>
