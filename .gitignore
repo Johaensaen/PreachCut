@@ -1,8 +1,22 @@
+# Lokale Python-Umgebung & Cache
 .venv/
 __pycache__/
-node_modules/
-arbeit/
-fertig/
-auftraege/
-modelle/
-pakete/
+*.py[cod]
+
+# Sensible Zugangsdaten & OAuth-Tokens
+config/secrets.local.json
+setup/client_secret.json
+setup/youtube_token.json
+
+# Temporäre Arbeitsdaten & gerenderte Medien
+work/
+output/
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.mp3
+
+# Betriebssystem-Dateien
+.DS_Store
+Thumbs.db
