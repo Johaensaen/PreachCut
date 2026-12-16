@@ -1,5 +1,9 @@
+numpy<2
+imageio-ffmpeg
 faster-whisper
 av
-imageio-ffmpeg
-gpt4all==2.8.2
+gpt4all
 opencv-python-headless
+google-api-python-client
+google-auth-oauthlib
+google-auth-httplib2
