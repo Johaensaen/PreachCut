@@ -165,6 +165,10 @@ BACKEND_MSGS = {
 def ensure_dirs():
     for folder in (SETUP_DIR, CONFIG_DIR, BRAND_DIR, WORK, OUT, LANG_DIR):
         folder.mkdir(parents=True, exist_ok=True)
+    if not SETTINGS_FILE.exists():
+        SETTINGS_FILE.write_text(json.dumps(DEFAULT_SETTINGS, ensure_ascii=False, indent=2), encoding="utf-8")
+    if not BRAND_FILE.exists():
+        BRAND_FILE.write_text(json.dumps(DEFAULT_BRAND, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def deep_merge(base_dict, override_dict):
@@ -191,6 +195,7 @@ def get_settings():
 
 
 def save_settings(incoming):
+    ensure_dirs()
     current = get_settings()
     if "smtp_password" in incoming:
         secrets = load_json_safe(SECRETS_FILE, {})
@@ -208,6 +213,7 @@ def get_brand():
 
 
 def save_brand(incoming):
+    ensure_dirs()
     merged = deep_merge(get_brand(), incoming or {})
     BRAND_FILE.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
     return merged
@@ -388,26 +394,60 @@ def send_completion_email(subject, body_text):
         return {"sent": False, "reason": str(e)}
 
 
-def split_scripture_for_short(ref_label, text, start_sec, end_sec, max_chars=115):
+def find_exact_split_timestamp(word_objs, start_sec, end_sec, part1_txt, default_mid_sec):
+    if not word_objs:
+        return default_mid_sec
+    window_words = [
+        w for w in word_objs
+        if float(w.get("start", 0.0)) >= (start_sec - 1.0) and float(w.get("end", 0.0)) <= (end_sec + 2.0)
+    ]
+    if len(window_words) < 4:
+        return default_mid_sec
+
+    last_tokens = [re.sub(r"[^\w]", "", tok.lower()) for tok in part1_txt.split()[-3:] if tok]
+    if not last_tokens:
+        return default_mid_sec
+    target_tok = last_tokens[-1]
+
+    best_end = None
+    best_dist = 9999.0
+    for w in window_words:
+        cleaned_w = re.sub(r"[^\w]", "", str(w.get("word", "")).lower())
+        if cleaned_w == target_tok:
+            w_end = float(w.get("end", default_mid_sec))
+            dist = abs(w_end - default_mid_sec)
+            if dist < best_dist:
+                best_dist = dist
+                best_end = w_end
+
+    if best_end is not None and (start_sec + 1.5) < best_end < (end_sec - 1.5):
+        return round(best_end, 1)
+    return default_mid_sec
+
+
+def split_scripture_for_short(ref_label, text, start_sec, end_sec, max_chars=115, word_objs=None):
     clean_ref = (ref_label or "Bibelstelle").strip()
     clean_txt = " ".join((text or "").split()).strip()
+    start_f = round(float(start_sec or 0.0), 1)
+    end_f = round(float(end_sec or (start_f + 20.0)), 1)
+
     if not clean_txt:
         return [{
             "part_label": clean_ref,
-            "start_sec": start_sec,
-            "end_sec": end_sec,
+            "start_sec": start_f,
+            "end_sec": end_f,
             "text": clean_ref
         }]
 
     if len(clean_txt) <= max_chars:
         return [{
             "part_label": clean_ref,
-            "start_sec": start_sec,
-            "end_sec": end_sec,
+            "start_sec": start_f,
+            "end_sec": end_f,
             "text": clean_txt
         }]
 
-    mid_candidates = [m.end() for m in re.finditer(r"[,;–—]\s+", clean_txt)]
+    mid_candidates = [m.end() for m in re.finditer(r"[.;!?]\s+|[,;–—]\s+", clean_txt)]
     center = len(clean_txt) // 2
     if mid_candidates:
         split_idx = min(mid_candidates, key=lambda idx: abs(idx - center))
@@ -421,26 +461,27 @@ def split_scripture_for_short(ref_label, text, start_sec, end_sec, max_chars=115
     if not part1_txt or not part2_txt:
         return [{
             "part_label": clean_ref,
-            "start_sec": start_sec,
-            "end_sec": end_sec,
+            "start_sec": start_f,
+            "end_sec": end_f,
             "text": clean_txt
         }]
 
-    dur = max(1.0, float(end_sec or (start_sec + 20.0)) - float(start_sec or 0.0))
+    dur = max(2.0, end_f - start_f)
     ratio = len(part1_txt) / max(1, len(part1_txt) + len(part2_txt))
-    mid_sec = round(float(start_sec or 0.0) + dur * ratio, 1)
+    linear_mid = round(start_f + dur * ratio, 1)
+    mid_sec = find_exact_split_timestamp(word_objs, start_f, end_f, part1_txt, linear_mid)
 
     return [
         {
             "part_label": f"{clean_ref}a",
-            "start_sec": round(float(start_sec or 0.0), 1),
+            "start_sec": start_f,
             "end_sec": mid_sec,
             "text": part1_txt
         },
         {
             "part_label": f"{clean_ref}b",
             "start_sec": mid_sec,
-            "end_sec": round(float(start_sec or 0.0) + dur, 1),
+            "end_sec": round(start_f + dur, 1),
             "text": part2_txt
         }
     ]
@@ -568,8 +609,19 @@ def find_refs(words, lang_config, custom_tags=None):
         book, j = None, i + 1
         if w in single:
             book = single[w]
+            # Capture optional chapter and verse numbers right after the book name
+            ref_parts = [book]
+            if j < len(toks) and toks[j][0].isdigit():
+                ref_parts.append(toks[j][0])
+                j += 1
+                if j < len(toks) and toks[j][0] in (",", ":"):
+                    j += 1
+                    if j < len(toks) and toks[j][0].isdigit():
+                        ref_parts[-1] = f"{ref_parts[-1]}, {toks[j][0]}"
+                        j += 1
+            book = " ".join(ref_parts)
         if book:
-            text = " ".join(x for _, x in words[max(wi - 5, 0):wi + 14])
+            text = " ".join(x for _, x in words[max(wi, 0):wi + 28])
             if not (found and found[-1]["ref"] == book and t - found[-1]["t"] < 90):
                 found.append({"t": round(max(t - 1, 0), 1), "ref": book, "text": text})
             i = max(j, i + 1)
@@ -582,7 +634,7 @@ def find_refs(words, lang_config, custom_tags=None):
             w_lower = w.lower().strip(".,!?:;„“")
             if w_lower in tags:
                 ref_label = f"Tag: {w.capitalize()}"
-                text = " ".join(x for _, x in words[max(wi - 3, 0):wi + 12])
+                text = " ".join(x for _, x in words[max(wi - 3, 0):wi + 16])
                 if not any(f["ref"] == ref_label and abs(f["t"] - t) < 15 for f in found):
                     found.append({"t": round(max(t - 0.5, 0), 1), "ref": ref_label, "text": text})
 
@@ -603,7 +655,6 @@ def detect_slide_in_video(video_path, timestamp_sec):
             return False
 
         h, w, _ = frame.shape
-        # Check whether a large high-contrast rectangular region (typical slide/projection) is present
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         edges = cv2.Canny(gray, 60, 160)
         edge_density = float((edges > 0).mean())
@@ -884,6 +935,29 @@ def render_brand_short_overlay_image(part_label, verse_text, out_path):
     img.save(str(out_path), format="JPEG", quality=92)
 
 
+def try_local_llm_youtube_copy(base_topic, prompt, ui_lang):
+    models_dir = BASE / "models"
+    if not models_dir.exists():
+        return None
+    gguf_files = list(models_dir.glob("*.gguf"))
+    if not gguf_files:
+        return None
+    try:
+        from gpt4all import GPT4All
+        llm = GPT4All(gguf_files[0].name, model_path=str(models_dir), allow_download=False)
+        ask = (
+            f"Create 3 concise YouTube video titles (one per line, max 80 chars) and a short 2-sentence description "
+            f"in {'German' if ui_lang == 'de' else 'English'} for a sermon titled '{base_topic}'. Context: {prompt}"
+        )
+        out = llm.generate(ask, max_tokens=220).strip()
+        lines = [ln.strip(" -•123.") for ln in out.splitlines() if ln.strip()]
+        if len(lines) >= 2:
+            return lines[:3], "\n".join(lines[3:]) if len(lines) > 3 else lines[-1]
+    except Exception:
+        pass
+    return None
+
+
 def build_youtube_assist(p):
     title_seed = (p.get("title") or "").strip()
     prompt = (p.get("prompt") or "").strip()
@@ -892,6 +966,21 @@ def build_youtube_assist(p):
     brand = get_brand()
 
     base_topic = title_seed or (prompt[:60] if prompt else ("Predigt & Impulse" if ui_lang == "de" else "Sermon & Takeaways"))
+
+    llm_res = try_local_llm_youtube_copy(base_topic, prompt, ui_lang)
+    if llm_res:
+        suggestions, llm_desc = llm_res
+        desc_parts = [llm_desc]
+        if custom_note:
+            desc_parts.append(custom_note)
+        links = [x for x in (brand.get("website_url"), brand.get("instagram_url")) if x]
+        if links:
+            desc_parts.append("\n".join(links))
+        return {
+            "ok": True,
+            "title_suggestions": suggestions,
+            "description": "\n\n".join(desc_parts)
+        }
 
     if ui_lang == "en":
         suggestions = [
@@ -1031,7 +1120,10 @@ def analyze(p):
         for idx, r in enumerate(raw_refs):
             t_val = float(r.get("t", 0.0))
             has_slide = detect_slide_in_video(video_path, t_val) if video_path else False
-            parts = split_scripture_for_short(r.get("ref"), r.get("text"), t_val, t_val + 25.0, max_chars=max_chars)
+            parts = split_scripture_for_short(
+                r.get("ref"), r.get("text"), t_val, t_val + 25.0,
+                max_chars=max_chars, word_objs=all_word_objs
+            )
             seg_obj = {
                 "id": f"seg_{idx+1}",
                 "ref": r.get("ref"),
@@ -1126,7 +1218,6 @@ def process(p):
 
         job["pct"] = 75
 
-        # Short rendering: use selected candidate if present
         candidates = plan.get("short_candidates") or []
         chosen_cand = next((c for c in candidates if c.get("selected")), candidates[0] if candidates else None)
         clip_start = float(chosen_cand["start_sec"]) if chosen_cand else min(60.0, max(0.0, total_dur * 0.2))
@@ -1174,6 +1265,8 @@ def run_agent_workflow_job(p):
     sid, job, d = p["sid"], JOBS[p["jid"]], WORK / p["sid"]
     ui_lang = p.get("ui_lang", "de")
     plan = load_session_plan(sid)
+    words_file = d / "words.json"
+    all_word_objs = load_json_safe(words_file, [])
 
     try:
         job["msg"] = get_msg(ui_lang, "agent_running")
@@ -1186,13 +1279,15 @@ def run_agent_workflow_job(p):
             tail_trim = max(lead_trim + 10.0, dur - 10.0) if dur > 90 else dur
             plan["trim"] = {"start_sec": round(lead_trim, 1), "end_sec": round(tail_trim, 1), "source": "agent"}
 
-        # Ensure verse splits are populated
         brand = get_brand()
         max_chars = int(brand.get("short_overlay", {}).get("max_chars_per_part", 115))
         if not plan.get("short_candidates") and plan.get("segments"):
             cands = []
             for idx, seg in enumerate(plan["segments"]):
-                parts = split_scripture_for_short(seg.get("ref"), seg.get("text"), seg.get("t", 0), seg.get("t", 0) + 25, max_chars=max_chars)
+                parts = split_scripture_for_short(
+                    seg.get("ref"), seg.get("text"), seg.get("t", 0), seg.get("t", 0) + 25,
+                    max_chars=max_chars, word_objs=all_word_objs
+                )
                 seg["parts"] = parts
                 for p_idx, part in enumerate(parts):
                     cands.append({
@@ -1497,12 +1592,15 @@ class H(BaseHTTPRequestHandler):
             return self.send(json.dumps(res, ensure_ascii=False).encode("utf-8"))
 
         if path == "/api/split-verse":
+            sid_for_split = re.sub(r"[^\w\-]", "_", p.get("sid", ""))
+            w_objs = load_json_safe(WORK / sid_for_split / "words.json", []) if sid_for_split else []
             parts = split_scripture_for_short(
                 p.get("ref", "Bibelstelle"),
                 p.get("text", ""),
                 p.get("start_sec", 0.0),
                 p.get("end_sec", 20.0),
-                max_chars=int(p.get("max_chars", 115))
+                max_chars=int(p.get("max_chars", 115)),
+                word_objs=w_objs
             )
             return self.send(json.dumps({"ok": True, "parts": parts}, ensure_ascii=False).encode("utf-8"))
 
