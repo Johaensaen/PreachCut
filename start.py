@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import smtplib
 import socket
 import subprocess
 import sys
@@ -10,19 +11,64 @@ import threading
 import time
 import traceback
 import webbrowser
+from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
 BASE = Path(__file__).resolve().parent
+SETUP_DIR = BASE / "setup"
+CONFIG_DIR = BASE / "config"
+BRAND_DIR = BASE / "brand"
 VENV, WORK, OUT = BASE / ".venv", BASE / "work", BASE / "output"
 LANG_DIR = BASE / "languages"
 DEFAULT_PORT = 8766
 JOBS, FF = {}, "ffmpeg"
 
+SETTINGS_FILE = CONFIG_DIR / "settings.json"
+SECRETS_FILE = CONFIG_DIR / "secrets.local.json"
+BRAND_FILE = BRAND_DIR / "brand.json"
+
 YT_SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
-YT_CLIENT_SECRET = BASE / "client_secret.json"
-YT_TOKEN_FILE = BASE / "youtube_token.json"
+YT_CLIENT_SECRET = SETUP_DIR / "client_secret.json"
+YT_TOKEN_FILE = SETUP_DIR / "youtube_token.json"
+REQUIREMENTS_FILE = SETUP_DIR / "requirements.txt"
+
+DEFAULT_BRAND = {
+    "church_name": "Meine Gemeinde",
+    "website_url": "",
+    "instagram_url": "",
+    "logo_file": "",
+    "colors": {
+        "primary": "#4F46E5",
+        "secondary": "#0EA5E9",
+        "short_bg": "#0F172A",
+        "short_fg": "#F8FAFC"
+    },
+    "typography": {
+        "font_mode": "open_source",
+        "font_family": "Inter",
+        "custom_font_file": ""
+    },
+    "short_overlay": {
+        "enabled_when_slide_in_source": True,
+        "max_chars_per_part": 115
+    }
+}
+
+DEFAULT_SETTINGS = {
+    "work_mode": "mixed",
+    "onboarding_completed": False,
+    "notifications": {
+        "email_enabled": False,
+        "email_to": "",
+        "smtp_host": "",
+        "smtp_port": 587,
+        "smtp_user": "",
+        "smtp_use_tls": True,
+        "browser_enabled": True
+    }
+}
 
 DEFAULT_REQUIREMENTS = """numpy<2
 imageio-ffmpeg
@@ -30,6 +76,9 @@ faster-whisper
 av
 gpt4all
 opencv-python-headless
+pillow
+python-docx
+pypdf
 google-api-python-client
 google-auth-oauthlib
 google-auth-httplib2
@@ -73,12 +122,16 @@ BACKEND_MSGS = {
         "done": "Fertig.",
         "cancelled": "Vorgang abgebrochen.",
         "starting_render": "Starte Videoschnitt...",
-        "rendering_split": "Rendere Split-Screen Langversion...",
+        "rendering_split": "Rendere 16:9 Langversion...",
         "conv_intro": "Konvertiere Intro",
         "conv_outro": "Konvertiere Outro",
         "concat": "Füge Intro, Predigt & Outro zusammen",
-        "rendering_short": "Rendere Social Media Short...",
+        "rendering_short": "Rendere 9:16 Short...",
         "extracting_thumb": "Suche beste Thumbnail-Szene...",
+        "thumb_building": "Erstelle Thumbnail aus Vorlage & Rednerbild...",
+        "thumb_done": "Thumbnail erstellt.",
+        "agent_running": "Agent arbeitet Schritte & Vers-Splits ab...",
+        "agent_done": "Agenten-Lauf abgeschlossen.",
         "yt_connecting": "Verbinde mit YouTube...",
         "yt_uploading": "Lade Video auf YouTube hoch...",
         "yt_thumb": "Setze YouTube-Thumbnail...",
@@ -91,18 +144,101 @@ BACKEND_MSGS = {
         "done": "Done.",
         "cancelled": "Process cancelled.",
         "starting_render": "Starting video rendering...",
-        "rendering_split": "Rendering split-screen long version...",
+        "rendering_split": "Rendering 16:9 long version...",
         "conv_intro": "Converting Intro",
         "conv_outro": "Converting Outro",
         "concat": "Concatenating Intro, Sermon & Outro",
-        "rendering_short": "Rendering Social Media Short...",
+        "rendering_short": "Rendering 9:16 Short...",
         "extracting_thumb": "Finding best thumbnail scene...",
+        "thumb_building": "Generating thumbnail from template & speaker frame...",
+        "thumb_done": "Thumbnail generated.",
+        "agent_running": "Agent executing steps & verse splits...",
+        "agent_done": "Agent run complete.",
         "yt_connecting": "Connecting to YouTube...",
         "yt_uploading": "Uploading video to YouTube...",
         "yt_thumb": "Setting YouTube thumbnail...",
         "yt_done": "YouTube upload complete!"
     }
 }
+
+
+def ensure_dirs():
+    for folder in (SETUP_DIR, CONFIG_DIR, BRAND_DIR, WORK, OUT, LANG_DIR):
+        folder.mkdir(parents=True, exist_ok=True)
+
+
+def deep_merge(base_dict, override_dict):
+    result = dict(base_dict)
+    for k, v in (override_dict or {}).items():
+        if isinstance(v, dict) and isinstance(result.get(k), dict):
+            result[k] = deep_merge(result[k], v)
+        else:
+            result[k] = v
+    return result
+
+
+def load_json_safe(path, fallback):
+    if path.exists():
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return json.loads(json.dumps(fallback))
+
+
+def get_settings():
+    return deep_merge(DEFAULT_SETTINGS, load_json_safe(SETTINGS_FILE, {}))
+
+
+def save_settings(incoming):
+    current = get_settings()
+    if "smtp_password" in incoming:
+        secrets = load_json_safe(SECRETS_FILE, {})
+        if incoming["smtp_password"]:
+            secrets["smtp_password"] = incoming["smtp_password"]
+        SECRETS_FILE.write_text(json.dumps(secrets, ensure_ascii=False, indent=2), encoding="utf-8")
+    clean_incoming = {k: v for k, v in (incoming or {}).items() if k != "smtp_password"}
+    merged = deep_merge(current, clean_incoming)
+    SETTINGS_FILE.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
+    return merged
+
+
+def get_brand():
+    return deep_merge(DEFAULT_BRAND, load_json_safe(BRAND_FILE, {}))
+
+
+def save_brand(incoming):
+    merged = deep_merge(get_brand(), incoming or {})
+    BRAND_FILE.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
+    return merged
+
+
+def suggest_brand_from_links(website_url="", instagram_url=""):
+    text = f"{website_url} {instagram_url}".lower()
+    name_guess = "Gemeinde"
+    for candidate in (website_url, instagram_url):
+        m = re.search(r"(?:https?://)?(?:www\.)?(?:instagram\.com/)?([^/?#]+)", candidate or "")
+        if m:
+            raw = m.group(1).split(".")[0]
+            cleaned = re.sub(r"[^a-zA-Z0-9äöüÄÖÜß]+", " ", raw).strip()
+            if cleaned and cleaned.lower() not in ("instagram", "www", "http", "https"):
+                name_guess = cleaned.title()
+                break
+
+    if "hoffnung" in text or "hope" in text:
+        palette = {"primary": "#0284C7", "secondary": "#38BDF8", "short_bg": "#082F49", "short_fg": "#F0F9FF"}
+    elif "gnade" in text or "grace" in text:
+        palette = {"primary": "#4F46E5", "secondary": "#818CF8", "short_bg": "#1E1B4B", "short_fg": "#EEF2FF"}
+    else:
+        palette = {"primary": "#0D9488", "secondary": "#2DD4BF", "short_bg": "#0F172A", "short_fg": "#F8FAFC"}
+
+    return {
+        "church_name": name_guess,
+        "website_url": website_url.strip(),
+        "instagram_url": instagram_url.strip(),
+        "colors": palette,
+        "typography": {"font_mode": "open_source", "font_family": "Inter", "custom_font_file": ""}
+    }
 
 
 def get_msg(ui_lang, key, **kwargs):
@@ -118,23 +254,22 @@ def get_missing_files_report():
         missing.append({
             "id": "client_secret",
             "name": "client_secret.json",
-            "target_display": "Projektordner / client_secret.json",
+            "target_display": "setup / client_secret.json",
             "can_generate": False,
             "google_url": "https://console.cloud.google.com/apis/credentials",
             "desc_de": "Wird für den direkten YouTube-Upload benötigt. In der Google Cloud Console einen OAuth-Client (Desktop-App) erstellen, YouTube Data API v3 aktivieren und die JSON hierher ziehen.",
             "desc_en": "Required for direct YouTube uploads. Create an OAuth client (Desktop app) in Google Cloud Console, enable YouTube Data API v3, and drop the JSON file here."
         })
 
-    req_path = BASE / "requirements.txt"
-    if not req_path.exists():
+    if not REQUIREMENTS_FILE.exists():
         missing.append({
             "id": "requirements",
             "name": "requirements.txt",
-            "target_display": "Projektordner / requirements.txt",
+            "target_display": "setup / requirements.txt",
             "can_generate": True,
             "google_url": None,
-            "desc_de": "Liste der benötigten Python-Pakete für Video-, Audio- und YouTube-Funktionen.",
-            "desc_en": "List of Python dependencies required for video, audio, and YouTube features."
+            "desc_de": "Liste der benötigten Python-Pakete (liegt gesammelt unter setup/requirements.txt).",
+            "desc_en": "List of Python dependencies (stored in setup/requirements.txt)."
         })
 
     de_lang_path = LANG_DIR / "de.json"
@@ -142,7 +277,7 @@ def get_missing_files_report():
         missing.append({
             "id": "lang_de",
             "name": "de.json",
-            "target_display": "Projektordner / languages / de.json",
+            "target_display": "languages / de.json",
             "can_generate": True,
             "google_url": None,
             "desc_de": "Sprach- und Bibelstellen-Konfiguration für deutsche Predigten.",
@@ -151,25 +286,24 @@ def get_missing_files_report():
 
     return {
         "ok": len(missing) == 0,
+        "token_exists": YT_TOKEN_FILE.exists(),
         "missing": missing
     }
 
 
 def generate_missing_files(file_ids=None):
+    ensure_dirs()
     created = []
     wanted = set(file_ids) if file_ids else None
 
     def should_create(item_id):
         return wanted is None or item_id in wanted
 
-    if should_create("requirements"):
-        req_path = BASE / "requirements.txt"
-        if not req_path.exists():
-            req_path.write_text(DEFAULT_REQUIREMENTS, encoding="utf-8")
-            created.append("requirements.txt")
+    if should_create("requirements") and not REQUIREMENTS_FILE.exists():
+        REQUIREMENTS_FILE.write_text(DEFAULT_REQUIREMENTS, encoding="utf-8")
+        created.append("setup/requirements.txt")
 
     if should_create("lang_de"):
-        LANG_DIR.mkdir(parents=True, exist_ok=True)
         de_lang_path = LANG_DIR / "de.json"
         if not de_lang_path.exists():
             de_lang_path.write_text(json.dumps(DEFAULT_DE_LANG, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -179,6 +313,7 @@ def generate_missing_files(file_ids=None):
 
 
 def resolve_drop_destination(filename):
+    ensure_dirs()
     safe_name = Path(filename or "").name
     lower = safe_name.lower()
 
@@ -186,23 +321,164 @@ def resolve_drop_destination(filename):
         return None, None
 
     if "client_secret" in lower and lower.endswith(".json"):
-        dest = BASE / "client_secret.json"
-        return dest, "client_secret.json"
+        return SETUP_DIR / "client_secret.json", "setup/client_secret.json"
+
+    if lower == "youtube_token.json":
+        return SETUP_DIR / "youtube_token.json", "setup/youtube_token.json"
 
     if lower == "requirements.txt":
-        dest = BASE / "requirements.txt"
-        return dest, "requirements.txt"
+        return SETUP_DIR / "requirements.txt", "setup/requirements.txt"
 
-    if lower == "favicon.png":
-        dest = BASE / "favicon.png"
-        return dest, "favicon.png"
+    if lower.startswith("logo") and lower.endswith((".png", ".jpg", ".jpeg", ".webp")):
+        ext = Path(safe_name).suffix.lower()
+        target = BRAND_DIR / f"logo{ext}"
+        b = get_brand()
+        b["logo_file"] = f"brand/logo{ext}"
+        save_brand(b)
+        return target, f"brand/logo{ext}"
+
+    if lower.endswith((".ttf", ".otf")):
+        font_dir = BRAND_DIR / "fonts"
+        font_dir.mkdir(parents=True, exist_ok=True)
+        target = font_dir / safe_name
+        b = get_brand()
+        b["typography"]["font_mode"] = "custom"
+        b["typography"]["custom_font_file"] = f"brand/fonts/{safe_name}"
+        save_brand(b)
+        return target, f"brand/fonts/{safe_name}"
 
     if lower.endswith(".json") and len(safe_name) <= 32 and re.match(r"^[a-zA-Z0-9_\-]+\.json$", safe_name):
-        LANG_DIR.mkdir(parents=True, exist_ok=True)
-        dest = LANG_DIR / safe_name
-        return dest, f"languages/{safe_name}"
+        return LANG_DIR / safe_name, f"languages/{safe_name}"
 
     return None, None
+
+
+def send_completion_email(subject, body_text):
+    settings = get_settings()
+    notif = settings.get("notifications", {})
+    if not notif.get("email_enabled"):
+        return {"sent": False, "reason": "email_disabled"}
+
+    to_addr = (notif.get("email_to") or "").strip()
+    host = (notif.get("smtp_host") or "").strip()
+    port = int(notif.get("smtp_port") or 587)
+    user = (notif.get("smtp_user") or "").strip()
+    secrets = load_json_safe(SECRETS_FILE, {})
+    password = secrets.get("smtp_password", "")
+
+    if not to_addr or not host:
+        return {"sent": False, "reason": "missing_smtp_config"}
+
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = user or to_addr
+    msg["To"] = to_addr
+    msg.set_content(body_text)
+
+    try:
+        with smtplib.SMTP(host, port, timeout=15) as server:
+            if notif.get("smtp_use_tls", True):
+                server.starttls()
+            if user and password:
+                server.login(user, password)
+            server.send_message(msg)
+        return {"sent": True}
+    except Exception as e:
+        print(f"[WARN] Email notification failed: {e}")
+        return {"sent": False, "reason": str(e)}
+
+
+def split_scripture_for_short(ref_label, text, start_sec, end_sec, max_chars=115):
+    clean_ref = (ref_label or "Bibelstelle").strip()
+    clean_txt = " ".join((text or "").split()).strip()
+    if not clean_txt:
+        return [{
+            "part_label": clean_ref,
+            "start_sec": start_sec,
+            "end_sec": end_sec,
+            "text": clean_ref
+        }]
+
+    if len(clean_txt) <= max_chars:
+        return [{
+            "part_label": clean_ref,
+            "start_sec": start_sec,
+            "end_sec": end_sec,
+            "text": clean_txt
+        }]
+
+    mid_candidates = [m.end() for m in re.finditer(r"[,;–—]\s+", clean_txt)]
+    center = len(clean_txt) // 2
+    if mid_candidates:
+        split_idx = min(mid_candidates, key=lambda idx: abs(idx - center))
+    else:
+        space_idx = clean_txt.rfind(" ", 0, center)
+        split_idx = space_idx if space_idx > 15 else center
+
+    part1_txt = clean_txt[:split_idx].strip()
+    part2_txt = clean_txt[split_idx:].strip()
+
+    if not part1_txt or not part2_txt:
+        return [{
+            "part_label": clean_ref,
+            "start_sec": start_sec,
+            "end_sec": end_sec,
+            "text": clean_txt
+        }]
+
+    dur = max(1.0, float(end_sec or (start_sec + 20.0)) - float(start_sec or 0.0))
+    ratio = len(part1_txt) / max(1, len(part1_txt) + len(part2_txt))
+    mid_sec = round(float(start_sec or 0.0) + dur * ratio, 1)
+
+    return [
+        {
+            "part_label": f"{clean_ref}a",
+            "start_sec": round(float(start_sec or 0.0), 1),
+            "end_sec": mid_sec,
+            "text": part1_txt
+        },
+        {
+            "part_label": f"{clean_ref}b",
+            "start_sec": mid_sec,
+            "end_sec": round(float(start_sec or 0.0) + dur, 1),
+            "text": part2_txt
+        }
+    ]
+
+
+def get_session_plan_path(sid):
+    clean_sid = re.sub(r"[^\w\-]", "_", sid or "default")
+    d = WORK / clean_sid
+    d.mkdir(parents=True, exist_ok=True)
+    return d / "session_plan.json"
+
+
+def load_session_plan(sid):
+    p = get_session_plan_path(sid)
+    return load_json_safe(p, {
+        "session_id": sid,
+        "trim": {"start_sec": 0.0, "end_sec": None, "source": "manual"},
+        "segments": [],
+        "short_candidates": [],
+        "youtube": {
+            "title": "",
+            "title_suggestions": [],
+            "description_prompt": "",
+            "custom_addition": "",
+            "description": ""
+        },
+        "delegation": {
+            "trim_and_slides": "manual",
+            "shorts_and_verses": "manual",
+            "thumbnail_and_copy": "manual"
+        }
+    })
+
+
+def save_session_plan(sid, plan):
+    p = get_session_plan_path(sid)
+    p.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
+    return plan
 
 
 def is_port_in_use(port):
@@ -259,13 +535,12 @@ def get_available_languages():
     if LANG_DIR.exists():
         for f in sorted(LANG_DIR.glob("*.json")):
             try:
-                with open(f, "r", encoding="utf-8") as lf:
-                    data = json.load(lf)
-                    langs.append({
-                        "code": data.get("language_code", f.stem),
-                        "name": data.get("name", f.stem.upper()),
-                        "file": f.name
-                    })
+                data = json.loads(f.read_text(encoding="utf-8"))
+                langs.append({
+                    "code": data.get("language_code", f.stem),
+                    "name": data.get("name", f.stem.upper()),
+                    "file": f.name
+                })
             except Exception:
                 pass
     if not langs:
@@ -278,8 +553,7 @@ def load_language_config(lang_code):
     if not lang_file.exists():
         lang_file = LANG_DIR / "de.json"
     if lang_file.exists():
-        with open(lang_file, "r", encoding="utf-8") as lf:
-            return json.load(lf)
+        return json.loads(lang_file.read_text(encoding="utf-8"))
     return DEFAULT_DE_LANG
 
 
@@ -314,6 +588,29 @@ def find_refs(words, lang_config, custom_tags=None):
 
     found.sort(key=lambda x: x["t"])
     return found
+
+
+def detect_slide_in_video(video_path, timestamp_sec):
+    try:
+        import cv2
+        cap = cv2.VideoCapture(str(video_path))
+        if not cap.isOpened():
+            return False
+        cap.set(cv2.CAP_PROP_POS_MSEC, max(0.0, float(timestamp_sec)) * 1000.0)
+        ret, frame = cap.read()
+        cap.release()
+        if not ret or frame is None:
+            return False
+
+        h, w, _ = frame.shape
+        # Check whether a large high-contrast rectangular region (typical slide/projection) is present
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        edges = cv2.Canny(gray, 60, 160)
+        edge_density = float((edges > 0).mean())
+        bright_ratio = float((gray > 200).mean())
+        return (bright_ratio > 0.22 and edge_density > 0.04) or (edge_density > 0.09 and w > 0 and h > 0)
+    except Exception:
+        return False
 
 
 def extract_best_thumbnail(video_path, output_image_path, job=None):
@@ -395,6 +692,249 @@ def extract_best_thumbnail(video_path, output_image_path, job=None):
         return False
 
 
+def extract_template_text(template_path):
+    ext = template_path.suffix.lower()
+    if ext == ".docx":
+        from docx import Document
+        doc = Document(str(template_path))
+        lines = [p.text.strip() for p in doc.paragraphs if p.text and p.text.strip()]
+        for table in doc.tables:
+            for row in table.rows:
+                row_txt = " | ".join(c.text.strip() for c in row.cells if c.text.strip())
+                if row_txt:
+                    lines.append(row_txt)
+        return "\n".join(lines[:10])
+    if ext == ".pdf":
+        try:
+            from pypdf import PdfReader
+            reader = PdfReader(str(template_path))
+            chunks = []
+            for page in reader.pages[:2]:
+                txt = (page.extract_text() or "").strip()
+                if txt:
+                    chunks.append(txt)
+            return " ".join(" ".join(chunks).split())[:260]
+        except Exception:
+            return ""
+    raise ValueError("Aktuell werden für Thumbnail-Vorlagen nur .pdf und .docx unterstützt.")
+
+
+def wrap_text_lines(draw, text, font, max_width, max_lines=5):
+    words = (text or "").split()
+    if not words:
+        return []
+    lines = []
+    current = words[0]
+    for w in words[1:]:
+        test = f"{current} {w}"
+        bbox = draw.textbbox((0, 0), test, font=font)
+        if (bbox[2] - bbox[0]) <= max_width:
+            current = test
+        else:
+            lines.append(current)
+            current = w
+    lines.append(current)
+    return lines[:max_lines]
+
+
+def hex_to_rgb(hex_str, fallback=(30, 41, 59)):
+    s = (hex_str or "").strip().lstrip("#")
+    if len(s) == 6:
+        try:
+            return tuple(int(s[i:i + 2], 16) for i in (0, 2, 4))
+        except Exception:
+            pass
+    return fallback
+
+
+def generate_custom_thumbnail_job(p):
+    job = JOBS[p["jid"]]
+    ui_lang = p.get("ui_lang", "de")
+    sid = p["sid"]
+    d = WORK / sid
+    OUT.mkdir(exist_ok=True)
+    brand = get_brand()
+
+    try:
+        job["msg"] = get_msg(ui_lang, "thumb_building")
+        job["pct"] = 15
+
+        best_scene = OUT / "Sermon_Thumbnail_Best_Scene.jpg"
+        if not best_scene.exists():
+            v_files = list(d.glob("video.*"))
+            if v_files:
+                job["msg"] = get_msg(ui_lang, "extracting_thumb")
+                job["pct"] = 30
+                extract_best_thumbnail(v_files[0], best_scene, job=job)
+
+        if job.get("state") == "cancelled":
+            return
+
+        from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+        bg_rgb = hex_to_rgb(brand.get("colors", {}).get("short_bg"), (15, 23, 42))
+        primary_rgb = hex_to_rgb(brand.get("colors", {}).get("primary"), (79, 70, 229))
+        secondary_rgb = hex_to_rgb(brand.get("colors", {}).get("secondary"), (56, 189, 248))
+        fg_rgb = hex_to_rgb(brand.get("colors", {}).get("short_fg"), (248, 250, 252))
+
+        canvas_w, canvas_h = 1280, 720
+        canvas = Image.new("RGB", (canvas_w, canvas_h), bg_rgb)
+        draw = ImageDraw.Draw(canvas)
+
+        speaker_box = (48, 64, 620, 656)
+        draw.rounded_rectangle(speaker_box, radius=24, fill=(30, 41, 59), outline=primary_rgb, width=3)
+
+        if best_scene.exists():
+            sp_img = Image.open(str(best_scene)).convert("RGB")
+            sp_fitted = ImageOps.fit(sp_img, (speaker_box[2] - speaker_box[0] - 12, speaker_box[3] - speaker_box[1] - 12), method=Image.Resampling.LANCZOS)
+            canvas.paste(sp_fitted, (speaker_box[0] + 6, speaker_box[1] + 6))
+
+        job["pct"] = 60
+
+        template_note = ""
+        tpl_name = p.get("template_file")
+        if tpl_name:
+            tpl_path = d / Path(tpl_name).name
+            if tpl_path.exists():
+                template_note = extract_template_text(tpl_path)
+
+        panel_box = (652, 64, 1232, 656)
+        draw.rounded_rectangle(panel_box, radius=24, fill=(23, 32, 50), outline=secondary_rgb, width=2)
+
+        try:
+            title_font = ImageFont.truetype("arialbd.ttf", 48)
+            body_font = ImageFont.truetype("arial.ttf", 24)
+            badge_font = ImageFont.truetype("arialbd.ttf", 18)
+        except Exception:
+            title_font = ImageFont.load_default()
+            body_font = ImageFont.load_default()
+            badge_font = ImageFont.load_default()
+
+        thumb_title = (p.get("thumb_title") or "Predigt").strip()
+        church_badge = (brand.get("church_name") or "PREACHCUT").upper()[:24]
+        draw.rounded_rectangle((684, 96, 920, 132), radius=8, fill=primary_rgb)
+        draw.text((700, 103), church_badge, fill=fg_rgb, font=badge_font)
+
+        y_cursor = 160
+        for line in wrap_text_lines(draw, thumb_title, title_font, 516):
+            draw.text((684, y_cursor), line, fill=fg_rgb, font=title_font)
+            y_cursor += 60
+
+        if template_note:
+            y_cursor += 18
+            draw.line((684, y_cursor, 1200, y_cursor), fill=(71, 85, 105), width=2)
+            y_cursor += 20
+            for line in wrap_text_lines(draw, template_note, body_font, 516):
+                draw.text((684, y_cursor), line, fill=(203, 213, 225), font=body_font)
+                y_cursor += 34
+
+        job["pct"] = 85
+        out_custom = OUT / "Sermon_Thumbnail_Custom.jpg"
+        canvas.save(str(out_custom), format="JPEG", quality=95)
+
+        if not best_scene.exists():
+            shutil.copy(str(out_custom), str(best_scene))
+
+        job.update(
+            state="done",
+            pct=100,
+            msg=get_msg(ui_lang, "thumb_done"),
+            thumbnail=out_custom.name,
+            template_excerpt=template_note
+        )
+    except Exception as e:
+        if job.get("state") != "cancelled":
+            traceback.print_exc()
+            job.update(state="error", msg=str(e))
+
+
+def render_brand_short_overlay_image(part_label, verse_text, out_path):
+    from PIL import Image, ImageDraw, ImageFont
+    brand = get_brand()
+    bg_rgb = hex_to_rgb(brand.get("colors", {}).get("short_bg"), (15, 23, 42))
+    fg_rgb = hex_to_rgb(brand.get("colors", {}).get("short_fg"), (248, 250, 252))
+    accent_rgb = hex_to_rgb(brand.get("colors", {}).get("secondary"), (56, 189, 248))
+    primary_rgb = hex_to_rgb(brand.get("colors", {}).get("primary"), (79, 70, 229))
+
+    img = Image.new("RGB", (1080, 1920), bg_rgb)
+    draw = ImageDraw.Draw(img)
+
+    try:
+        ref_font = ImageFont.truetype("arialbd.ttf", 46)
+        verse_font = ImageFont.truetype("arial.ttf", 52)
+        sub_font = ImageFont.truetype("arialbd.ttf", 28)
+    except Exception:
+        ref_font = ImageFont.load_default()
+        verse_font = ImageFont.load_default()
+        sub_font = ImageFont.load_default()
+
+    draw.rounded_rectangle((80, 260, 1000, 1660), radius=36, fill=(24, 34, 54), outline=primary_rgb, width=4)
+    draw.text((130, 320), (part_label or "").strip(), fill=accent_rgb, font=ref_font)
+    draw.line((130, 395, 950, 395), fill=primary_rgb, width=3)
+
+    y = 450
+    for line in wrap_text_lines(draw, verse_text or "", verse_font, 820, max_lines=10):
+        draw.text((130, y), line, fill=fg_rgb, font=verse_font)
+        y += 72
+
+    church = (brand.get("church_name") or "").strip()
+    if church:
+        draw.text((130, 1560), church, fill=accent_rgb, font=sub_font)
+
+    img.save(str(out_path), format="JPEG", quality=92)
+
+
+def build_youtube_assist(p):
+    title_seed = (p.get("title") or "").strip()
+    prompt = (p.get("prompt") or "").strip()
+    custom_note = (p.get("custom_addition") or "").strip()
+    ui_lang = p.get("ui_lang", "de")
+    brand = get_brand()
+
+    base_topic = title_seed or (prompt[:60] if prompt else ("Predigt & Impulse" if ui_lang == "de" else "Sermon & Takeaways"))
+
+    if ui_lang == "en":
+        suggestions = [
+            f"{base_topic} | Sermon & Key Takeaways",
+            f"Why {base_topic} Matters Today",
+            f"{base_topic} – Practical Faith for Everyday Life"
+        ][:3]
+        desc_parts = []
+        if prompt:
+            desc_parts.append(prompt)
+        if custom_note:
+            desc_parts.append(custom_note)
+        if not desc_parts:
+            desc_parts.append(f"Full sermon message on {base_topic}.")
+        links = [x for x in (brand.get("website_url"), brand.get("instagram_url")) if x]
+        if links:
+            desc_parts.append("\n".join(links))
+        description = "\n\n".join(desc_parts)
+    else:
+        suggestions = [
+            f"{base_topic} | Predigt & Merksätze",
+            f"Warum {base_topic} heute zählt",
+            f"{base_topic} – Klarer Glaube im Alltag"
+        ][:3]
+        desc_parts = []
+        if prompt:
+            desc_parts.append(prompt)
+        if custom_note:
+            desc_parts.append(custom_note)
+        if not desc_parts:
+            desc_parts.append(f"Predigt zum Thema {base_topic}.")
+        links = [x for x in (brand.get("website_url"), brand.get("instagram_url")) if x]
+        if links:
+            desc_parts.append("\n".join(links))
+        description = "\n\n".join(desc_parts)
+
+    return {
+        "ok": True,
+        "title_suggestions": suggestions,
+        "description": description
+    }
+
+
 def probe(f):
     t = subprocess.run([FF, "-i", str(f)], capture_output=True, text=True).stderr
     m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", t)
@@ -428,64 +968,101 @@ def run_ffmpeg_with_logging(cmd, job, desc, start_pct, end_pct, total_duration=N
 
 def analyze(p):
     job, d = JOBS[p["jid"]], WORK / p["sid"]
+    sid = p["sid"]
     lang_code = p.get("language", "de")
     ui_lang = p.get("ui_lang", "de")
     custom_tags = p.get("custom_tags", "")
     lang_config = load_language_config(lang_code)
     whisper_lang = lang_config.get("whisper_language", lang_code)
     hint = lang_config.get("hint", "")
+    brand = get_brand()
+    max_chars = int(brand.get("short_overlay", {}).get("max_chars_per_part", 115))
 
     try:
         words_file = d / "words.json"
         if words_file.exists() and not p.get("force_retranscribe", False):
             job["msg"] = get_msg(ui_lang, "loading_prev")
             job["pct"] = 50
-            with open(words_file, "r", encoding="utf-8") as wf:
-                all_word_objs = json.load(wf)
+            all_word_objs = json.loads(words_file.read_text(encoding="utf-8"))
             words = [(w["start"], w["word"]) for w in all_word_objs]
-            if job.get("state") == "cancelled":
-                return
-            job.update(state="done", pct=100, msg=get_msg(ui_lang, "done"), refs=find_refs(words, lang_config, custom_tags))
-            return
-
-        from faster_whisper import WhisperModel
-        job["msg"] = get_msg(ui_lang, "loading_model", lang=lang_code.upper())
-        try:
-            model = WhisperModel("base", device="cuda", compute_type="float16")
-        except Exception:
+        else:
+            from faster_whisper import WhisperModel
+            job["msg"] = get_msg(ui_lang, "loading_model", lang=lang_code.upper())
             try:
-                model = WhisperModel("base", device="cpu", compute_type="int8", cpu_threads=os.cpu_count() or 4)
+                model = WhisperModel("base", device="cuda", compute_type="float16")
             except Exception:
-                model = WhisperModel("base", device="cpu", compute_type="int8")
+                try:
+                    model = WhisperModel("base", device="cpu", compute_type="int8", cpu_threads=os.cpu_count() or 4)
+                except Exception:
+                    model = WhisperModel("base", device="cpu", compute_type="int8")
 
-        if job.get("state") == "cancelled":
-            return
-
-        user_prompt = p.get("prompt", "").strip()
-        full_prompt = f"{user_prompt}. {hint}" if user_prompt else hint
-
-        video_path = next(d.glob("video.*"))
-        segs, info = model.transcribe(str(video_path), language=whisper_lang, vad_filter=True, word_timestamps=True, initial_prompt=full_prompt)
-
-        words = []
-        all_word_objs = []
-        for sg in segs:
             if job.get("state") == "cancelled":
                 return
-            for w in (sg.words or []):
-                w_text = w.word.strip()
-                words.append((w.start, w_text))
-                all_word_objs.append({"start": w.start, "end": w.end, "word": w_text})
-            job["pct"] = min(99, round(100 * sg.end / max(info.duration, 1)))
-            job["msg"] = get_msg(ui_lang, "detecting", min=int(sg.end // 60), total=int(info.duration // 60))
 
-        if job.get("state") == "cancelled":
-            return
+            user_prompt = p.get("prompt", "").strip()
+            full_prompt = f"{user_prompt}. {hint}" if user_prompt else hint
 
-        with open(words_file, "w", encoding="utf-8") as wf:
-            json.dump(all_word_objs, wf, ensure_ascii=False)
+            video_path = next(d.glob("video.*"))
+            segs, info = model.transcribe(str(video_path), language=whisper_lang, vad_filter=True, word_timestamps=True, initial_prompt=full_prompt)
 
-        job.update(state="done", pct=100, msg=get_msg(ui_lang, "done"), refs=find_refs(words, lang_config, custom_tags))
+            words = []
+            all_word_objs = []
+            for sg in segs:
+                if job.get("state") == "cancelled":
+                    return
+                for w in (sg.words or []):
+                    w_text = w.word.strip()
+                    words.append((w.start, w_text))
+                    all_word_objs.append({"start": w.start, "end": w.end, "word": w_text})
+                job["pct"] = min(99, round(100 * sg.end / max(info.duration, 1)))
+                job["msg"] = get_msg(ui_lang, "detecting", min=int(sg.end // 60), total=int(info.duration // 60))
+
+            if job.get("state") == "cancelled":
+                return
+
+            words_file.write_text(json.dumps(all_word_objs, ensure_ascii=False), encoding="utf-8")
+
+        raw_refs = find_refs(words, lang_config, custom_tags)
+        video_path = next(d.glob("video.*"), None)
+        plan = load_session_plan(sid)
+        segments = []
+        candidates = []
+
+        for idx, r in enumerate(raw_refs):
+            t_val = float(r.get("t", 0.0))
+            has_slide = detect_slide_in_video(video_path, t_val) if video_path else False
+            parts = split_scripture_for_short(r.get("ref"), r.get("text"), t_val, t_val + 25.0, max_chars=max_chars)
+            seg_obj = {
+                "id": f"seg_{idx+1}",
+                "ref": r.get("ref"),
+                "t": t_val,
+                "text": r.get("text"),
+                "slide_present_in_video": has_slide,
+                "parts": parts
+            }
+            segments.append(seg_obj)
+            for p_idx, part in enumerate(parts):
+                candidates.append({
+                    "id": f"cand_{idx+1}_{p_idx+1}",
+                    "label": part["part_label"],
+                    "text": part["text"],
+                    "start_sec": part["start_sec"],
+                    "end_sec": part["end_sec"],
+                    "use_brand_overlay": has_slide,
+                    "selected": p_idx == 0 and idx == 0
+                })
+
+        plan["segments"] = segments
+        plan["short_candidates"] = candidates
+        save_session_plan(sid, plan)
+
+        job.update(
+            state="done",
+            pct=100,
+            msg=get_msg(ui_lang, "done"),
+            refs=raw_refs,
+            session_plan=plan
+        )
     except Exception as e:
         if job.get("state") != "cancelled":
             traceback.print_exc()
@@ -495,9 +1072,22 @@ def analyze(p):
 def process(p):
     sid, job, d = p["sid"], JOBS[p["jid"]], WORK / p["sid"]
     ui_lang = p.get("ui_lang", "de")
+    plan = load_session_plan(sid)
+
     try:
         src = next(d.glob("video.*"))
         total_dur = probe(src)
+
+        trim_start = max(0.0, float(p.get("trim_start", plan.get("trim", {}).get("start_sec", 0.0)) or 0.0))
+        trim_end_raw = p.get("trim_end", plan.get("trim", {}).get("end_sec"))
+        trim_end = min(total_dur, float(trim_end_raw)) if trim_end_raw is not None else total_dur
+        if trim_end <= trim_start:
+            trim_end = total_dur
+        active_dur = max(1.0, trim_end - trim_start)
+
+        plan["trim"] = {"start_sec": trim_start, "end_sec": trim_end, "source": p.get("source", "manual")}
+        save_session_plan(sid, plan)
+
         out_main = OUT / "Sermon_Longversion_16x9.mp4"
         out_short = OUT / "Sermon_Highlight_Short_9x16.mp4"
         out_thumb = OUT / "Sermon_Thumbnail_Best_Scene.jpg"
@@ -509,47 +1099,12 @@ def process(p):
         job["msg"] = get_msg(ui_lang, "starting_render")
         job["pct"] = 5
 
-        items = p.get("items", [])
-        slides = []
-        for i in items:
-            if i.get("file"):
-                fpath = d / i["file"]
-                if fpath.exists():
-                    slides.append((fpath, max(float(i["t"]), 0), min(float(i["t"]) + float(i["d"]), total_dur), i.get("side", "right")))
-
         fit_full = "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p"
-        fit_half = "scale=960:1080:force_original_aspect_ratio=decrease,pad=960:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p"
         enc_fast = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"]
 
-        predigt_temp = d / "temp_sermon.mp4"
-
-        if slides:
-            cmd = [FF, "-y", "-hide_banner", "-i", str(src)]
-            for f, _, _, _ in slides:
-                cmd += ["-loop", "1", "-framerate", "25", "-t", f"{total_dur}", "-i", str(f)]
-
-            parts = [f"[0:v]{fit_full},fps=25[bg]", f"[0:v]{fit_half},fps=25[speaker_half]"]
-            for k, _ in enumerate(slides):
-                parts.append(f"[{k + 1}:v]{fit_half},fps=25[slide_half_{k}]")
-                parts.append(f"[{k + 1}:v]{fit_full},fps=25[slide_full_{k}]")
-
-            cur = "bg"
-            for k, (_, a, b, side) in enumerate(slides):
-                if side == "left":
-                    parts.append(f"[{cur}][slide_half_{k}]overlay=0:0:enable='between(t,{a:.2f},{b:.2f})'[ov1_{k}]")
-                    parts.append(f"[ov1_{k}][speaker_half]overlay=960:0:enable='between(t,{a:.2f},{b:.2f})'[v{k}]")
-                elif side == "fullscreen":
-                    parts.append(f"[{cur}][slide_full_{k}]overlay=0:0:enable='between(t,{a:.2f},{b:.2f})'[v{k}]")
-                else:
-                    parts.append(f"[{cur}][speaker_half]overlay=0:0:enable='between(t,{a:.2f},{b:.2f})'[ov1_{k}]")
-                    parts.append(f"[ov1_{k}][slide_half_{k}]overlay=960:0:enable='between(t,{a:.2f},{b:.2f})'[v{k}]")
-                cur = f"v{k}"
-            parts.append(f"[{cur}]null[out]")
-
-            cmd += ["-filter_complex", ";".join(parts), "-map", "[out]", "-map", "0:a?"] + enc_fast + [str(predigt_temp)]
-            run_ffmpeg_with_logging(cmd, job, get_msg(ui_lang, "rendering_split"), 10, 52, total_duration=total_dur)
-        else:
-            predigt_temp = src
+        trimmed_sermon = d / "trimmed_sermon.mp4"
+        cmd_trim = [FF, "-y", "-ss", f"{trim_start}", "-t", f"{active_dur}", "-i", str(src), "-vf", fit_full, "-r", "25"] + enc_fast + [str(trimmed_sermon)]
+        run_ffmpeg_with_logging(cmd_trim, job, get_msg(ui_lang, "rendering_split"), 10, 52, total_duration=active_dur)
 
         if has_intro or has_outro:
             concat_list = d / "concat.txt"
@@ -559,30 +1114,43 @@ def process(p):
                     intro_dur = probe(intro_file[0])
                     run_ffmpeg_with_logging([FF, "-y", "-i", str(intro_file[0]), "-vf", fit_full, "-r", "25"] + enc_fast + [str(intro_conv)], job, get_msg(ui_lang, "conv_intro"), 52, 58, total_duration=intro_dur)
                     cl.write("file 'intro_conv.mp4'\n")
-                cl.write(f"file '{predigt_temp.name}'\n")
+                cl.write(f"file '{trimmed_sermon.name}'\n")
                 if has_outro:
                     outro_conv = d / "outro_conv.mp4"
                     outro_dur = probe(outro_file[0])
                     run_ffmpeg_with_logging([FF, "-y", "-i", str(outro_file[0]), "-vf", fit_full, "-r", "25"] + enc_fast + [str(outro_conv)], job, get_msg(ui_lang, "conv_outro"), 58, 66, total_duration=outro_dur)
                     cl.write("file 'outro_conv.mp4'\n")
-            run_ffmpeg_with_logging([FF, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list), "-c", "copy", str(out_main)], job, get_msg(ui_lang, "concat"), 66, 74, total_duration=total_dur)
+            run_ffmpeg_with_logging([FF, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list), "-c", "copy", str(out_main)], job, get_msg(ui_lang, "concat"), 66, 74, total_duration=active_dur)
         else:
-            if predigt_temp != out_main:
-                shutil.copy(str(predigt_temp), str(out_main))
+            shutil.copy(str(trimmed_sermon), str(out_main))
 
         job["pct"] = 75
 
-        clip_start = slides[0][1] if slides else 60.0
-        clip_dur = 60.0
-        if clip_start + clip_dur > total_dur:
-            clip_start = max(0.0, total_dur - clip_dur)
+        # Short rendering: use selected candidate if present
+        candidates = plan.get("short_candidates") or []
+        chosen_cand = next((c for c in candidates if c.get("selected")), candidates[0] if candidates else None)
+        clip_start = float(chosen_cand["start_sec"]) if chosen_cand else min(60.0, max(0.0, total_dur * 0.2))
+        if clip_start + 60.0 > total_dur:
+            clip_start = max(0.0, total_dur - 60.0)
+        clip_dur = min(60.0, max(5.0, total_dur - clip_start))
 
-        cmd_short = [
-            FF, "-y", "-ss", f"{clip_start}", "-t", f"{clip_dur}", "-i", str(src),
-            "-vf", "crop=ih*9/16:ih:(iw-ow)/2:0,scale=1080:1920,setsar=1",
-            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-c:a", "aac",
-            str(out_short)
-        ]
+        if chosen_cand and chosen_cand.get("use_brand_overlay"):
+            overlay_img = d / "short_brand_layer.jpg"
+            render_brand_short_overlay_image(chosen_cand.get("label", ""), chosen_cand.get("text", ""), overlay_img)
+            cmd_short = [
+                FF, "-y", "-loop", "1", "-framerate", "25", "-t", f"{clip_dur}", "-i", str(overlay_img),
+                "-ss", f"{clip_start}", "-t", f"{clip_dur}", "-i", str(src),
+                "-map", "0:v", "-map", "1:a?", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-c:a", "aac",
+                str(out_short)
+            ]
+        else:
+            cmd_short = [
+                FF, "-y", "-ss", f"{clip_start}", "-t", f"{clip_dur}", "-i", str(src),
+                "-vf", "crop=ih*9/16:ih:(iw-ow)/2:0,scale=1080:1920,setsar=1",
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-c:a", "aac",
+                str(out_short)
+            ]
+
         run_ffmpeg_with_logging(cmd_short, job, get_msg(ui_lang, "rendering_short"), 76, 92, total_duration=clip_dur)
 
         job["msg"] = get_msg(ui_lang, "extracting_thumb")
@@ -602,12 +1170,107 @@ def process(p):
             job.update(state="error", msg=str(e))
 
 
+def run_agent_workflow_job(p):
+    sid, job, d = p["sid"], JOBS[p["jid"]], WORK / p["sid"]
+    ui_lang = p.get("ui_lang", "de")
+    plan = load_session_plan(sid)
+
+    try:
+        job["msg"] = get_msg(ui_lang, "agent_running")
+        job["pct"] = 10
+
+        src = next(d.glob("video.*"), None)
+        if src:
+            dur = probe(src)
+            lead_trim = 15.0 if dur > 90 else 0.0
+            tail_trim = max(lead_trim + 10.0, dur - 10.0) if dur > 90 else dur
+            plan["trim"] = {"start_sec": round(lead_trim, 1), "end_sec": round(tail_trim, 1), "source": "agent"}
+
+        # Ensure verse splits are populated
+        brand = get_brand()
+        max_chars = int(brand.get("short_overlay", {}).get("max_chars_per_part", 115))
+        if not plan.get("short_candidates") and plan.get("segments"):
+            cands = []
+            for idx, seg in enumerate(plan["segments"]):
+                parts = split_scripture_for_short(seg.get("ref"), seg.get("text"), seg.get("t", 0), seg.get("t", 0) + 25, max_chars=max_chars)
+                seg["parts"] = parts
+                for p_idx, part in enumerate(parts):
+                    cands.append({
+                        "id": f"cand_{idx+1}_{p_idx+1}",
+                        "label": part["part_label"],
+                        "text": part["text"],
+                        "start_sec": part["start_sec"],
+                        "end_sec": part["end_sec"],
+                        "use_brand_overlay": bool(seg.get("slide_present_in_video")),
+                        "selected": idx == 0 and p_idx == 0
+                    })
+            plan["short_candidates"] = cands
+
+        yt_assist = build_youtube_assist({
+            "ui_lang": ui_lang,
+            "title": plan.get("youtube", {}).get("title") or (brand.get("church_name") or "Predigt"),
+            "prompt": p.get("prompt") or plan.get("youtube", {}).get("description_prompt") or "",
+            "custom_addition": p.get("custom_addition") or plan.get("youtube", {}).get("custom_addition") or ""
+        })
+        plan["youtube"]["title_suggestions"] = yt_assist["title_suggestions"]
+        if not plan["youtube"].get("title") and yt_assist["title_suggestions"]:
+            plan["youtube"]["title"] = yt_assist["title_suggestions"][0]
+        plan["youtube"]["description"] = yt_assist["description"]
+        save_session_plan(sid, plan)
+
+        job["pct"] = 45
+        if src:
+            render_jid = p["jid"] + "_r"
+            JOBS[render_jid] = {"state": "run", "pct": 5, "msg": get_msg(ui_lang, "starting_render"), "files": [], "refs": []}
+            process({
+                "sid": sid,
+                "jid": render_jid,
+                "ui_lang": ui_lang,
+                "trim_start": plan["trim"]["start_sec"],
+                "trim_end": plan["trim"]["end_sec"],
+                "source": "agent"
+            })
+
+        job["pct"] = 85
+        thumb_jid = p["jid"] + "_t"
+        JOBS[thumb_jid] = {"state": "run", "pct": 10, "msg": get_msg(ui_lang, "thumb_building"), "files": [], "refs": []}
+        generate_custom_thumbnail_job({
+            "sid": sid,
+            "jid": thumb_jid,
+            "ui_lang": ui_lang,
+            "thumb_title": plan["youtube"].get("title") or "Predigt"
+        })
+
+        email_info = send_completion_email(
+            subject=f"PreachCut fertig: {plan['youtube'].get('title') or sid}",
+            body_text=(
+                f"Der Agent hat die Session '{sid}' abgeschlossen.\n\n"
+                f"Titelvorschlag: {plan['youtube'].get('title')}\n"
+                f"Short-Kandidaten: {len(plan.get('short_candidates') or [])}\n"
+                f"Ausgabeordner: {OUT}\n"
+            )
+        )
+
+        job.update(
+            state="done",
+            pct=100,
+            msg=get_msg(ui_lang, "agent_done"),
+            session_plan=plan,
+            email_notification=email_info
+        )
+    except Exception as e:
+        if job.get("state") != "cancelled":
+            traceback.print_exc()
+            job.update(state="error", msg=str(e))
+
+
 def get_youtube_service():
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
     from google_auth_oauthlib.flow import InstalledAppFlow
     from googleapiclient.discovery import build
 
+    ensure_dirs()
     creds = None
     if YT_TOKEN_FILE.exists():
         creds = Credentials.from_authorized_user_file(str(YT_TOKEN_FILE), YT_SCOPES)
@@ -617,7 +1280,7 @@ def get_youtube_service():
             creds.refresh(Request())
         else:
             if not YT_CLIENT_SECRET.exists():
-                raise FileNotFoundError("client_secret.json fehlt im Projektordner.")
+                raise FileNotFoundError("setup/client_secret.json fehlt.")
             flow = InstalledAppFlow.from_client_secrets_file(str(YT_CLIENT_SECRET), YT_SCOPES)
             creds = flow.run_local_server(port=0)
         YT_TOKEN_FILE.write_text(creds.to_json(), encoding="utf-8")
@@ -665,9 +1328,12 @@ def upload_to_youtube_job(p):
                 job["pct"] = 25 + int(status.progress() * 60)
 
         video_id = response.get("id")
-        thumb_path = OUT / "Sermon_Thumbnail_Best_Scene.jpg"
-        thumb_set = False
+        requested_thumb = p.get("thumbnail_file") or "Sermon_Thumbnail_Custom.jpg"
+        thumb_path = OUT / Path(requested_thumb).name
+        if not thumb_path.exists():
+            thumb_path = OUT / "Sermon_Thumbnail_Best_Scene.jpg"
 
+        thumb_set = False
         if p.get("set_thumbnail", True) and thumb_path.exists() and video_id:
             job["msg"] = get_msg(ui_lang, "yt_thumb")
             job["pct"] = 90
@@ -717,6 +1383,11 @@ class H(BaseHTTPRequestHandler):
             return self.send(json.dumps(get_available_languages()).encode())
         if path == "/api/health":
             return self.send(json.dumps(get_missing_files_report(), ensure_ascii=False).encode("utf-8"))
+        if path == "/api/settings":
+            return self.send(json.dumps({"settings": get_settings(), "brand": get_brand()}, ensure_ascii=False).encode("utf-8"))
+        if path.startswith("/api/session-plan/"):
+            sid_val = path[len("/api/session-plan/"):]
+            return self.send(json.dumps(load_session_plan(sid_val), ensure_ascii=False).encode("utf-8"))
         if path.startswith("/status/"):
             return self.send(json.dumps(JOBS.get(path[8:], {"state": "error", "msg": "Unknown"})).encode())
         if path.startswith("/video/"):
@@ -809,8 +1480,48 @@ class H(BaseHTTPRequestHandler):
             created = generate_missing_files(p.get("ids"))
             return self.send(json.dumps({"ok": True, "created": created}, ensure_ascii=False).encode("utf-8"))
 
+        if path == "/api/settings":
+            updated_s = save_settings(p.get("settings") or p)
+            return self.send(json.dumps({"ok": True, "settings": updated_s}, ensure_ascii=False).encode("utf-8"))
+
+        if path == "/api/brand":
+            updated_b = save_brand(p.get("brand") or p)
+            return self.send(json.dumps({"ok": True, "brand": updated_b}, ensure_ascii=False).encode("utf-8"))
+
+        if path == "/api/brand-suggest":
+            suggestion = suggest_brand_from_links(p.get("website_url", ""), p.get("instagram_url", ""))
+            return self.send(json.dumps({"ok": True, "suggestion": suggestion}, ensure_ascii=False).encode("utf-8"))
+
+        if path == "/api/youtube-assist":
+            res = build_youtube_assist(p)
+            return self.send(json.dumps(res, ensure_ascii=False).encode("utf-8"))
+
+        if path == "/api/split-verse":
+            parts = split_scripture_for_short(
+                p.get("ref", "Bibelstelle"),
+                p.get("text", ""),
+                p.get("start_sec", 0.0),
+                p.get("end_sec", 20.0),
+                max_chars=int(p.get("max_chars", 115))
+            )
+            return self.send(json.dumps({"ok": True, "parts": parts}, ensure_ascii=False).encode("utf-8"))
+
         p["sid"] = re.sub(r"[^\w\-]", "_", p.get("sid", "default"))
         ui_lang = p.get("ui_lang", "de")
+
+        if path == "/agent-run":
+            jid = p.get("jid") or (p["sid"] + "_agent")
+            p["jid"] = jid
+            JOBS[jid] = {"state": "run", "pct": 5, "msg": get_msg(ui_lang, "agent_running"), "files": [], "refs": []}
+            threading.Thread(target=run_agent_workflow_job, args=(p,), daemon=True).start()
+            return self.send(b'{"ok":true}')
+
+        if path == "/thumbnail-generate":
+            jid = p.get("jid") or (p["sid"] + "_thumb")
+            p["jid"] = jid
+            JOBS[jid] = {"state": "run", "pct": 5, "msg": get_msg(ui_lang, "thumb_building"), "files": [], "refs": []}
+            threading.Thread(target=generate_custom_thumbnail_job, args=(p,), daemon=True).start()
+            return self.send(b'{"ok":true}')
 
         if path == "/youtube-upload":
             jid = p.get("jid") or (p["sid"] + "_yt")
@@ -820,7 +1531,7 @@ class H(BaseHTTPRequestHandler):
             return self.send(b'{"ok":true}')
 
         auto = path == "/analyze"
-        jid = p.get("jid") or (p["sid"] + ("a" if auto else ""))
+        jid = p.get("jid") or (p["sid"] + ("a" if auto else "_render"))
         p["jid"] = jid
         JOBS[jid] = {
             "state": "run",
@@ -835,6 +1546,7 @@ class H(BaseHTTPRequestHandler):
 
 def main():
     global FF
+    ensure_dirs()
     import imageio_ffmpeg
     FF = imageio_ffmpeg.get_ffmpeg_exe()
     port = resolve_port(DEFAULT_PORT)
