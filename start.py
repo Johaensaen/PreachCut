@@ -24,6 +24,47 @@ YT_SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 YT_CLIENT_SECRET = BASE / "client_secret.json"
 YT_TOKEN_FILE = BASE / "youtube_token.json"
 
+DEFAULT_REQUIREMENTS = """numpy<2
+imageio-ffmpeg
+faster-whisper
+av
+gpt4all
+opencv-python-headless
+google-api-python-client
+google-auth-oauthlib
+google-auth-httplib2
+"""
+
+DEFAULT_DE_LANG = {
+    "language_code": "de",
+    "name": "Deutsch",
+    "whisper_language": "de",
+    "hint": "Predigt mit Bibelstellen: 1. Mose 1, Psalm 23, Jesaja 53, Matthäus 5, Johannes 3,16, Römer 8,28, Offenbarung.",
+    "single_books": {
+        "genesis": "1. Mose",
+        "exodus": "2. Mose",
+        "psalm": "Psalm",
+        "psalmen": "Psalm",
+        "jesaja": "Jesaja",
+        "matthäus": "Matthäus",
+        "markus": "Markus",
+        "lukas": "Lukas",
+        "johannes": "Johannes",
+        "apostelgeschichte": "Apostelgeschichte",
+        "römer": "Römer",
+        "korinther": "Korinther",
+        "galater": "Galater",
+        "epheser": "Epheser",
+        "philipper": "Philipper",
+        "kolosser": "Kolosser",
+        "offenbarung": "Offenbarung"
+    },
+    "numbered_books": {},
+    "ordinals": {},
+    "units": {},
+    "tens": {}
+}
+
 BACKEND_MSGS = {
     "de": {
         "loading_prev": "Lade vorherige Transkription...",
@@ -68,6 +109,100 @@ def get_msg(ui_lang, key, **kwargs):
     lang_dict = BACKEND_MSGS.get(ui_lang, BACKEND_MSGS["de"])
     msg_template = lang_dict.get(key, BACKEND_MSGS["de"].get(key, key))
     return msg_template.format(**kwargs)
+
+
+def get_missing_files_report():
+    missing = []
+
+    if not YT_CLIENT_SECRET.exists():
+        missing.append({
+            "id": "client_secret",
+            "name": "client_secret.json",
+            "target_display": "Projektordner / client_secret.json",
+            "can_generate": False,
+            "google_url": "https://console.cloud.google.com/apis/credentials",
+            "desc_de": "Wird für den direkten YouTube-Upload benötigt. In der Google Cloud Console einen OAuth-Client (Desktop-App) erstellen, YouTube Data API v3 aktivieren und die JSON hierher ziehen.",
+            "desc_en": "Required for direct YouTube uploads. Create an OAuth client (Desktop app) in Google Cloud Console, enable YouTube Data API v3, and drop the JSON file here."
+        })
+
+    req_path = BASE / "requirements.txt"
+    if not req_path.exists():
+        missing.append({
+            "id": "requirements",
+            "name": "requirements.txt",
+            "target_display": "Projektordner / requirements.txt",
+            "can_generate": True,
+            "google_url": None,
+            "desc_de": "Liste der benötigten Python-Pakete für Video-, Audio- und YouTube-Funktionen.",
+            "desc_en": "List of Python dependencies required for video, audio, and YouTube features."
+        })
+
+    de_lang_path = LANG_DIR / "de.json"
+    if not de_lang_path.exists():
+        missing.append({
+            "id": "lang_de",
+            "name": "de.json",
+            "target_display": "Projektordner / languages / de.json",
+            "can_generate": True,
+            "google_url": None,
+            "desc_de": "Sprach- und Bibelstellen-Konfiguration für deutsche Predigten.",
+            "desc_en": "Language and scripture configuration for German sermons."
+        })
+
+    return {
+        "ok": len(missing) == 0,
+        "missing": missing
+    }
+
+
+def generate_missing_files(file_ids=None):
+    created = []
+    wanted = set(file_ids) if file_ids else None
+
+    def should_create(item_id):
+        return wanted is None or item_id in wanted
+
+    if should_create("requirements"):
+        req_path = BASE / "requirements.txt"
+        if not req_path.exists():
+            req_path.write_text(DEFAULT_REQUIREMENTS, encoding="utf-8")
+            created.append("requirements.txt")
+
+    if should_create("lang_de"):
+        LANG_DIR.mkdir(parents=True, exist_ok=True)
+        de_lang_path = LANG_DIR / "de.json"
+        if not de_lang_path.exists():
+            de_lang_path.write_text(json.dumps(DEFAULT_DE_LANG, ensure_ascii=False, indent=2), encoding="utf-8")
+            created.append("languages/de.json")
+
+    return created
+
+
+def resolve_drop_destination(filename):
+    safe_name = Path(filename or "").name
+    lower = safe_name.lower()
+
+    if not safe_name:
+        return None, None
+
+    if "client_secret" in lower and lower.endswith(".json"):
+        dest = BASE / "client_secret.json"
+        return dest, "client_secret.json"
+
+    if lower == "requirements.txt":
+        dest = BASE / "requirements.txt"
+        return dest, "requirements.txt"
+
+    if lower == "favicon.png":
+        dest = BASE / "favicon.png"
+        return dest, "favicon.png"
+
+    if lower.endswith(".json") and len(safe_name) <= 32 and re.match(r"^[a-zA-Z0-9_\-]+\.json$", safe_name):
+        LANG_DIR.mkdir(parents=True, exist_ok=True)
+        dest = LANG_DIR / safe_name
+        return dest, f"languages/{safe_name}"
+
+    return None, None
 
 
 def is_port_in_use(port):
@@ -122,7 +257,7 @@ def resolve_port(preferred_port):
 def get_available_languages():
     langs = []
     if LANG_DIR.exists():
-        for f in LANG_DIR.glob("*.json"):
+        for f in sorted(LANG_DIR.glob("*.json")):
             try:
                 with open(f, "r", encoding="utf-8") as lf:
                     data = json.load(lf)
@@ -145,12 +280,7 @@ def load_language_config(lang_code):
     if lang_file.exists():
         with open(lang_file, "r", encoding="utf-8") as lf:
             return json.load(lf)
-    return {
-        "language_code": "de",
-        "whisper_language": "de",
-        "hint": "Predigt mit Bibelstellen: 1. Mose 1, Psalm 23, Jesaja 53, Matthäus 5, Johannes 3,16, Römer 8,28, Offenbarung.",
-        "single_books": {}, "numbered_books": {}, "ordinals": {}, "units": {}, "tens": {}
-    }
+    return DEFAULT_DE_LANG
 
 
 def find_refs(words, lang_config, custom_tags=None):
@@ -585,6 +715,8 @@ class H(BaseHTTPRequestHandler):
                 return self.send(fav.read_bytes(), "image/png")
         if path == "/api/languages":
             return self.send(json.dumps(get_available_languages()).encode())
+        if path == "/api/health":
+            return self.send(json.dumps(get_missing_files_report(), ensure_ascii=False).encode("utf-8"))
         if path.startswith("/status/"):
             return self.send(json.dumps(JOBS.get(path[8:], {"state": "error", "msg": "Unknown"})).encode())
         if path.startswith("/video/"):
@@ -619,7 +751,33 @@ class H(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_PUT(self):
-        _, _, sid, name = self.path.split("/", 3)
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/drop-file":
+            raw_name = self.headers.get("X-Filename", "")
+            dest_path, rel_display = resolve_drop_destination(raw_name)
+            if not dest_path:
+                self.send_response(400)
+                payload = json.dumps({"ok": False, "error": f"Nicht unterstützter Dateiname: {raw_name}"}).encode("utf-8")
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+                return
+
+            n = int(self.headers.get("Content-Length", "0"))
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(dest_path, "wb") as f:
+                while n > 0:
+                    c = self.rfile.read(min(n, 1 << 20))
+                    if not c:
+                        break
+                    f.write(c)
+                    n -= len(c)
+
+            payload = json.dumps({"ok": True, "saved_as": rel_display}, ensure_ascii=False).encode("utf-8")
+            return self.send(payload)
+
+        _, _, sid, name = parsed.path.split("/", 3)
         clean = lambda x: re.sub(r"[^\w.\-]", "_", Path(x).name)
         d = WORK / clean(sid)
         d.mkdir(parents=True, exist_ok=True)
@@ -644,7 +802,13 @@ class H(BaseHTTPRequestHandler):
                 JOBS[jid]["msg"] = "Cancelled"
             return self.send(b'{"ok":true}')
 
-        p = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        raw_len = int(self.headers.get("Content-Length", "0"))
+        p = json.loads(self.rfile.read(raw_len).decode("utf-8")) if raw_len > 0 else {}
+
+        if path == "/api/generate-missing":
+            created = generate_missing_files(p.get("ids"))
+            return self.send(json.dumps({"ok": True, "created": created}, ensure_ascii=False).encode("utf-8"))
+
         p["sid"] = re.sub(r"[^\w\-]", "_", p.get("sid", "default"))
         ui_lang = p.get("ui_lang", "de")
 
