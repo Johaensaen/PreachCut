@@ -15,7 +15,7 @@
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
-    <header class="border-b border-slate-800 glass-panel sticky top-0 z-50">
+    <header class="border-b border-slate-800 glass-panel sticky top-0 z-40">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
             <div class="flex items-center gap-3">
                 <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-sky-500 flex items-center justify-center shadow-lg shadow-indigo-500/20">
@@ -28,6 +28,10 @@
             </div>
 
             <div class="flex items-center gap-3">
+                <button id="files-status-btn" onclick="openFilesModal(true)" class="px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-950/40 hover:bg-amber-900/50 text-xs font-semibold text-amber-200 transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-triangle-exclamation text-amber-400"></i>
+                    <span id="files-status-label" data-i18n="missing_files_btn">Fehlende Dateien</span>
+                </button>
                 <button onclick="resetAll()" class="px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900/80 hover:bg-slate-800 text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5">
                     <i class="fa-solid fa-rotate-left text-slate-400"></i>
                     <span data-i18n="reset_btn">Zurücksetzen</span>
@@ -40,8 +44,55 @@
         </div>
     </header>
 
+    <!-- Popup / Modal für fehlende Dateien & Drag-and-Drop -->
+    <div id="missing-files-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel border border-slate-700 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+                <div>
+                    <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                        <i class="fa-solid fa-folder-plus text-amber-400"></i>
+                        <span data-i18n="modal_title">Fehlende Projektdateien & Setup</span>
+                    </h2>
+                    <p class="text-xs text-slate-400 mt-1" data-i18n="modal_desc">Erzeuge fehlende Standarddateien automatisch oder ziehe heruntergeladene Dateien (z. B. client_secret.json) direkt hierher.</p>
+                </div>
+                <button onclick="closeFilesModal()" class="p-2 text-slate-400 hover:text-white rounded-lg">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <div id="missing-files-list" class="space-y-3"></div>
+
+            <div id="modal-dropzone"
+                 onclick="document.getElementById('modal-file-input').click()"
+                 ondragover="handleModalDragOver(event)"
+                 ondragleave="handleModalDragLeave(event)"
+                 ondrop="handleModalDrop(event)"
+                 class="border-2 border-dashed border-slate-600 hover:border-indigo-400 rounded-xl p-5 text-center bg-slate-900/60 cursor-pointer transition space-y-2">
+                <input type="file" id="modal-file-input" multiple class="hidden" onchange="handleModalFileSelect(event)">
+                <div class="w-11 h-11 rounded-full bg-indigo-500/15 text-indigo-400 flex items-center justify-center mx-auto">
+                    <i class="fa-solid fa-file-import text-lg"></i>
+                </div>
+                <p class="text-xs font-semibold text-slate-200" data-i18n="modal_drop_text">Dateien hierher ziehen oder klicken – sie werden automatisch am richtigen Ort abgelegt.</p>
+                <p class="text-[11px] text-slate-400" data-i18n="modal_drop_hint">Unterstützt: client_secret*.json, requirements.txt, Sprachdateien (*.json), favicon.png</p>
+            </div>
+
+            <div id="modal-feedback" class="hidden text-xs rounded-xl p-3 border"></div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
+                <button id="generate-missing-btn" onclick="generateMissingNow()" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl transition flex items-center gap-2">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i>
+                    <span data-i18n="generate_btn">Fehlende Standarddateien erzeugen</span>
+                </button>
+                <button onclick="closeFilesModal()" class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl transition" data-i18n="close_btn">
+                    Schließen
+                </button>
+            </div>
+        </div>
+    </div>
+
     <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 w-full space-y-8">
 
+        <!-- Section 1: Upload & Settings -->
         <section class="glass-panel rounded-2xl p-6 shadow-xl space-y-6">
             <div>
                 <h2 class="text-xl font-bold text-white flex items-center gap-2">
@@ -103,7 +154,6 @@
                             <select id="audio-language-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-semibold"></select>
                         </div>
 
-                        <!-- NEU: Persistent Custom Tags Input -->
                         <div>
                             <label class="block text-xs font-bold uppercase text-slate-300 mb-1.5 flex items-center gap-1.5">
                                 <i class="fa-solid fa-tags text-indigo-400"></i>
@@ -189,7 +239,7 @@
             </div>
         </section>
 
-        <!-- Section 4: Results -->
+        <!-- Section 4: Results & YouTube Upload -->
         <section id="results-section" class="hidden glass-panel rounded-2xl p-6 shadow-xl border border-emerald-500/30 space-y-6">
             <div class="flex items-center justify-between">
                 <h2 class="text-xl font-bold text-white flex items-center gap-2">
@@ -241,6 +291,51 @@
                     </a>
                 </div>
             </div>
+
+            <!-- YouTube Direct Upload Panel -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-5 space-y-4">
+                <h3 class="text-base font-bold text-white flex items-center gap-2">
+                    <i class="fa-brands fa-youtube text-red-500 text-xl"></i>
+                    <span data-i18n="yt_upload_title">Direkt auf YouTube hochladen (inkl. Thumbnail)</span>
+                </h3>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="md:col-span-2">
+                        <label class="block text-xs font-bold uppercase text-slate-400 mb-1" data-i18n="yt_title_label">Videotitel</label>
+                        <input type="text" id="yt-title-input" maxlength="100" data-i18n-placeholder="yt_title_placeholder" placeholder="Predigt – Titel eingeben..." class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-red-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-slate-400 mb-1" data-i18n="yt_privacy_label">Sichtbarkeit</label>
+                        <select id="yt-privacy-select" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-red-500 font-semibold">
+                            <option value="unlisted" data-i18n="yt_unlisted">Nicht gelistet</option>
+                            <option value="private" data-i18n="yt_private">Privat</option>
+                            <option value="public" data-i18n="yt_public">Öffentlich</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-400 mb-1" data-i18n="yt_desc_label">Beschreibung</label>
+                    <textarea id="yt-desc-input" rows="2" data-i18n-placeholder="yt_desc_placeholder" placeholder="Bibelstellen, Merksätze & Infos zur Predigt..." class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-red-500"></textarea>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-4 pt-1">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" id="yt-set-thumb-check" checked class="w-4 h-4 rounded border-slate-700 text-red-600 focus:ring-red-500 bg-slate-950">
+                        <span class="text-xs text-slate-300" data-i18n="yt_set_thumb_label">Extrahiertes Thumbnail automatisch als YouTube-Vorschaubild setzen</span>
+                    </label>
+
+                    <button onclick="uploadToYouTube()" class="px-5 py-2.5 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-lg transition flex items-center gap-2">
+                        <i class="fa-brands fa-youtube text-base"></i>
+                        <span data-i18n="yt_upload_btn">Auf YouTube hochladen</span>
+                    </button>
+                </div>
+
+                <div id="yt-result-box" class="hidden p-3.5 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-200 flex items-center justify-between gap-4">
+                    <span id="yt-result-text"></span>
+                    <a id="yt-watch-link" href="#" target="_blank" rel="noopener noreferrer" class="font-bold underline text-emerald-300 hover:text-white shrink-0">YouTube</a>
+                </div>
+            </div>
         </section>
 
     </main>
@@ -250,10 +345,24 @@
         let uploadedVideoFile = null, uploadedIntroFile = null, uploadedOutroFile = null;
         let activeInterval = null, currentJobId = null, isCancelled = false;
         let currentUILang = localStorage.getItem('preachcut_ui_lang') || 'de';
+        let modalAutoShownOnce = false;
 
         const i18n = {
             de: {
                 subtitle: "Lokaler KI Predigt-Video-Editor",
+                missing_files_btn: "Fehlende Dateien",
+                all_files_ok_btn: "Dateien OK",
+                modal_title: "Fehlende Projektdateien & Setup",
+                modal_desc: "Erzeuge fehlende Standarddateien automatisch oder ziehe heruntergeladene Dateien (z. B. client_secret.json) direkt hierher.",
+                modal_drop_text: "Dateien hierher ziehen oder klicken – sie werden automatisch am richtigen Ort abgelegt.",
+                modal_drop_hint: "Unterstützt: client_secret*.json, requirements.txt, Sprachdateien (*.json), favicon.png",
+                generate_btn: "Fehlende Standarddateien erzeugen",
+                close_btn: "Schließen",
+                google_link_label: "Google Cloud Console öffnen",
+                target_label: "Zielort",
+                all_complete_msg: "Alle geprüften Projektdateien sind vorhanden.",
+                created_msg: "Erzeugt: ",
+                saved_msg: "Gespeichert unter: ",
                 reset_btn: "Zurücksetzen",
                 cancel_btn: "Abbrechen",
                 back_step_btn: "Zurück & neu starten",
@@ -282,10 +391,36 @@
                 download_long_btn: "Langversion herunterladen (.mp4)",
                 short_card_title: "Social Media Short (9:16)",
                 short_card_desc: "Hochkant-Highlight-Clip für YouTube Shorts, Reels & TikTok.",
-                download_short_btn: "Short herunterladen (.mp4)"
+                download_short_btn: "Short herunterladen (.mp4)",
+                yt_upload_title: "Direkt auf YouTube hochladen (inkl. Thumbnail)",
+                yt_title_label: "Videotitel",
+                yt_title_placeholder: "Predigt – Titel eingeben...",
+                yt_privacy_label: "Sichtbarkeit",
+                yt_unlisted: "Nicht gelistet",
+                yt_private: "Privat",
+                yt_public: "Öffentlich",
+                yt_desc_label: "Beschreibung",
+                yt_desc_placeholder: "Bibelstellen, Merksätze & Infos zur Predigt...",
+                yt_set_thumb_label: "Extrahiertes Thumbnail automatisch als YouTube-Vorschaubild setzen",
+                yt_upload_btn: "Auf YouTube hochladen",
+                yt_success_prefix: "Hochgeladen: ",
+                yt_thumb_ok: " (Thumbnail gesetzt)"
             },
             en: {
                 subtitle: "Local AI Sermon Video Editor",
+                missing_files_btn: "Missing Files",
+                all_files_ok_btn: "Files OK",
+                modal_title: "Missing Project Files & Setup",
+                modal_desc: "Generate missing default files automatically or drop downloaded files (e.g. client_secret.json) right here.",
+                modal_drop_text: "Drop files here or click – they will be placed in the right location automatically.",
+                modal_drop_hint: "Supported: client_secret*.json, requirements.txt, language files (*.json), favicon.png",
+                generate_btn: "Generate Missing Default Files",
+                close_btn: "Close",
+                google_link_label: "Open Google Cloud Console",
+                target_label: "Target path",
+                all_complete_msg: "All checked project files are present.",
+                created_msg: "Created: ",
+                saved_msg: "Saved to: ",
                 reset_btn: "Reset",
                 cancel_btn: "Cancel",
                 back_step_btn: "Back & Restart",
@@ -314,7 +449,20 @@
                 download_long_btn: "Download Long Version (.mp4)",
                 short_card_title: "Social Media Short (9:16)",
                 short_card_desc: "Vertical highlight clip for YouTube Shorts, Reels & TikTok.",
-                download_short_btn: "Download Short (.mp4)"
+                download_short_btn: "Download Short (.mp4)",
+                yt_upload_title: "Upload Directly to YouTube (incl. Thumbnail)",
+                yt_title_label: "Video Title",
+                yt_title_placeholder: "Enter sermon title...",
+                yt_privacy_label: "Visibility",
+                yt_unlisted: "Unlisted",
+                yt_private: "Private",
+                yt_public: "Public",
+                yt_desc_label: "Description",
+                yt_desc_placeholder: "Scriptures, key takeaways & sermon notes...",
+                yt_set_thumb_label: "Automatically set extracted thumbnail on YouTube",
+                yt_upload_btn: "Upload to YouTube",
+                yt_success_prefix: "Uploaded: ",
+                yt_thumb_ok: " (Thumbnail set)"
             }
         };
 
@@ -334,6 +482,174 @@
 
             document.getElementById('ui-lang-de').className = lang === 'de' ? 'px-3 py-1 rounded-lg font-semibold bg-indigo-600 text-white transition' : 'px-3 py-1 rounded-lg font-semibold text-slate-400 hover:text-white transition';
             document.getElementById('ui-lang-en').className = lang === 'en' ? 'px-3 py-1 rounded-lg font-semibold bg-indigo-600 text-white transition' : 'px-3 py-1 rounded-lg font-semibold text-slate-400 hover:text-white transition';
+            checkSystemHealth(false);
+        }
+
+        function renderMissingFilesList(missing) {
+            const container = document.getElementById('missing-files-list');
+            const genBtn = document.getElementById('generate-missing-btn');
+            container.innerHTML = '';
+
+            if (!missing || missing.length === 0) {
+                genBtn.classList.add('hidden');
+                container.innerHTML = `<div class="p-4 rounded-xl bg-emerald-950/40 border border-emerald-500/30 text-xs text-emerald-200 flex items-center gap-2.5">
+                    <i class="fa-solid fa-circle-check text-emerald-400 text-base"></i>
+                    <span>${i18n[currentUILang].all_complete_msg}</span>
+                </div>`;
+                return;
+            }
+
+            const hasGeneratable = missing.some(m => m.can_generate);
+            genBtn.classList.toggle('hidden', !hasGeneratable);
+
+            missing.forEach(item => {
+                const desc = currentUILang === 'en' ? item.desc_en : item.desc_de;
+                const card = document.createElement('div');
+                card.className = 'p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2';
+                card.innerHTML = `
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="font-bold text-xs text-white flex items-center gap-2">
+                            <span class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono">${item.name}</span>
+                            <span class="text-slate-400 font-normal">${i18n[currentUILang].target_label}: <code class="text-slate-300">${item.target_display}</code></span>
+                        </div>
+                        ${item.google_url ? `<a href="${item.google_url}" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-sky-400 hover:text-sky-300 underline flex items-center gap-1"><i class="fa-solid fa-arrow-up-right-from-square"></i>${i18n[currentUILang].google_link_label}</a>` : ''}
+                    </div>
+                    <p class="text-xs text-slate-300 leading-relaxed">${desc}</p>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function updateHeaderStatusButton(missing) {
+            const btn = document.getElementById('files-status-btn');
+            const label = document.getElementById('files-status-label');
+            if (!missing || missing.length === 0) {
+                btn.className = 'px-3 py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-950/30 hover:bg-emerald-900/40 text-xs font-semibold text-emerald-300 transition flex items-center gap-1.5';
+                btn.innerHTML = `<i class="fa-solid fa-circle-check text-emerald-400"></i><span>${i18n[currentUILang].all_files_ok_btn}</span>`;
+            } else {
+                btn.className = 'px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-950/40 hover:bg-amber-900/50 text-xs font-semibold text-amber-200 transition flex items-center gap-1.5';
+                btn.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-amber-400"></i><span>${i18n[currentUILang].missing_files_btn} (${missing.length})</span>`;
+            }
+        }
+
+        async function checkSystemHealth(autoOpenIfMissing = false) {
+            try {
+                const res = await fetch('/api/health');
+                const data = await res.json();
+                const missing = data.missing || [];
+                updateHeaderStatusButton(missing);
+                renderMissingFilesList(missing);
+                if (autoOpenIfMissing && missing.length > 0 && !modalAutoShownOnce) {
+                    modalAutoShownOnce = true;
+                    document.getElementById('missing-files-modal').classList.remove('hidden');
+                }
+            } catch (e) {}
+        }
+
+        function openFilesModal(forceOpen = false) {
+            if (forceOpen) {
+                document.getElementById('modal-feedback').classList.add('hidden');
+            }
+            checkSystemHealth(false);
+            document.getElementById('missing-files-modal').classList.remove('hidden');
+        }
+
+        function closeFilesModal() {
+            document.getElementById('missing-files-modal').classList.add('hidden');
+        }
+
+        function showModalFeedback(text, isError = false) {
+            const box = document.getElementById('modal-feedback');
+            box.className = isError
+                ? 'text-xs rounded-xl p-3 border bg-red-950/50 border-red-500/40 text-red-200'
+                : 'text-xs rounded-xl p-3 border bg-emerald-950/50 border-emerald-500/40 text-emerald-200';
+            box.innerText = text;
+            box.classList.remove('hidden');
+        }
+
+        async function generateMissingNow() {
+            try {
+                const res = await fetch('/api/generate-missing', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({})
+                });
+                const data = await res.json();
+                if (data.ok) {
+                    if (data.created && data.created.length > 0) {
+                        showModalFeedback(i18n[currentUILang].created_msg + data.created.join(', '));
+                    }
+                    await checkSystemHealth(false);
+                    await loadAvailableLanguages();
+                }
+            } catch (e) {
+                showModalFeedback(String(e), true);
+            }
+        }
+
+        function handleModalDragOver(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            document.getElementById('modal-dropzone').classList.add('border-indigo-400', 'bg-indigo-950/30');
+        }
+
+        function handleModalDragLeave(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            document.getElementById('modal-dropzone').classList.remove('border-indigo-400', 'bg-indigo-950/30');
+        }
+
+        function handleModalDrop(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            document.getElementById('modal-dropzone').classList.remove('border-indigo-400', 'bg-indigo-950/30');
+            const files = e.dataTransfer && e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
+            if (files.length > 0) {
+                uploadDroppedSetupFiles(files);
+            }
+        }
+
+        function handleModalFileSelect(e) {
+            const files = e.target && e.target.files ? Array.from(e.target.files) : [];
+            if (files.length > 0) {
+                uploadDroppedSetupFiles(files);
+            }
+            e.target.value = '';
+        }
+
+        async function uploadDroppedSetupFiles(files) {
+            const saved = [];
+            const errors = [];
+
+            for (const file of files) {
+                try {
+                    const res = await fetch('/api/drop-file', {
+                        method: 'PUT',
+                        headers: {
+                            'X-Filename': encodeURIComponent(file.name)
+                        },
+                        body: file
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.ok) {
+                        saved.push(data.saved_as || file.name);
+                    } else {
+                        errors.push(data.error || file.name);
+                    }
+                } catch (err) {
+                    errors.push(file.name);
+                }
+            }
+
+            if (errors.length > 0 && saved.length === 0) {
+                showModalFeedback(errors.join(' | '), true);
+            } else if (saved.length > 0) {
+                const msg = i18n[currentUILang].saved_msg + saved.join(', ') + (errors.length ? ' | ' + errors.join(', ') : '');
+                showModalFeedback(msg, errors.length > 0);
+            }
+
+            await checkSystemHealth(false);
+            await loadAvailableLanguages();
         }
 
         function saveCustomTags() {
@@ -346,7 +662,6 @@
             if (savedTags !== null) {
                 document.getElementById('custom-tags-input').value = savedTags;
             } else {
-                // Default suggestion for first time test run
                 document.getElementById('custom-tags-input').value = "Merksatz, Punkt, Gedanke";
                 saveCustomTags();
             }
@@ -364,7 +679,7 @@
                     opt.innerText = `${l.name} (${l.code.toUpperCase()})`;
                     select.appendChild(opt);
                 });
-            } catch(e) {}
+            } catch (e) {}
         }
 
         async function uploadFileStream(file, name) {
@@ -378,7 +693,12 @@
                 document.getElementById('dropzone-prompt').classList.add('hidden');
                 document.getElementById('selected-video-info').classList.remove('hidden');
                 document.getElementById('video-filename').innerText = file.name;
-                
+
+                const titleInput = document.getElementById('yt-title-input');
+                if (!titleInput.value.trim()) {
+                    titleInput.value = file.name.replace(/\.[^/.]+$/, "");
+                }
+
                 const thumbVideo = document.getElementById('video-thumbnail');
                 thumbVideo.src = URL.createObjectURL(file);
                 thumbVideo.currentTime = 1.0;
@@ -454,7 +774,7 @@
             if (currentJobId) {
                 try {
                     await fetch(`/cancel/${currentJobId}`, { method: 'POST' });
-                } catch(e) {}
+                } catch (e) {}
                 currentJobId = null;
             }
             document.getElementById('ai-progress-section').classList.add('hidden');
@@ -469,6 +789,7 @@
             cancelActiveJob();
             document.getElementById('editor-workspace').classList.add('hidden');
             document.getElementById('results-section').classList.add('hidden');
+            document.getElementById('yt-result-box').classList.add('hidden');
             document.getElementById('preview-video').pause();
             document.getElementById('preview-video').removeAttribute('src');
             document.getElementById('verse-list').innerHTML = '';
@@ -480,8 +801,11 @@
             clearIntro();
             clearOutro();
             document.getElementById('ai-prompt-input').value = '';
+            document.getElementById('yt-title-input').value = '';
+            document.getElementById('yt-desc-input').value = '';
             document.getElementById('force-retranscribe-check').checked = false;
             document.getElementById('face-tracking-check').checked = true;
+            document.getElementById('yt-set-thumb-check').checked = true;
             SID = "session_" + Math.random().toString(36).substring(2, 9);
         }
 
@@ -523,14 +847,14 @@
             await fetch('/analyze', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ 
-                    sid: SID, 
-                    jid: jid, 
-                    language: selectedAudioLang, 
+                body: JSON.stringify({
+                    sid: SID,
+                    jid: jid,
+                    language: selectedAudioLang,
                     ui_lang: currentUILang,
                     prompt: promptText,
                     custom_tags: customTagsText,
-                    force_retranscribe: forceRetranscribe 
+                    force_retranscribe: forceRetranscribe
                 })
             });
 
@@ -564,13 +888,14 @@
                         document.getElementById('start-analysis-btn').disabled = false;
                         document.getElementById('ai-progress-section').classList.add('hidden');
                     }
-                } catch(e) {}
+                } catch (e) {}
             }, 1000);
         }
 
         async function renderFinalVideos() {
             isCancelled = false;
             document.getElementById('results-section').classList.add('hidden');
+            document.getElementById('yt-result-box').classList.add('hidden');
             document.getElementById('ai-progress-section').classList.remove('hidden');
             document.getElementById('ai-progress-bar').style.width = '0%';
             document.getElementById('ai-status-percent').innerText = '0%';
@@ -608,7 +933,7 @@
                         activeInterval = null;
                         currentJobId = null;
                         document.getElementById('ai-progress-section').classList.add('hidden');
-                        
+
                         if (data.thumbnail) {
                             const thumbUrl = `/output/${data.thumbnail}?inline=1&t=${Date.now()}`;
                             document.getElementById('best-thumbnail-preview').src = thumbUrl;
@@ -623,13 +948,82 @@
                         currentJobId = null;
                         document.getElementById('ai-progress-section').classList.add('hidden');
                     }
-                } catch(e) {}
+                } catch (e) {}
+            }, 1000);
+        }
+
+        async function uploadToYouTube() {
+            isCancelled = false;
+            document.getElementById('yt-result-box').classList.add('hidden');
+            document.getElementById('ai-progress-section').classList.remove('hidden');
+            document.getElementById('ai-progress-bar').style.width = '5%';
+            document.getElementById('ai-status-percent').innerText = '5%';
+
+            const jid = SID + "_yt";
+            currentJobId = jid;
+
+            await fetch('/youtube-upload', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    sid: SID,
+                    jid: jid,
+                    ui_lang: currentUILang,
+                    file: "Sermon_Longversion_16x9.mp4",
+                    title: document.getElementById('yt-title-input').value.trim() || "Predigt",
+                    description: document.getElementById('yt-desc-input').value.trim(),
+                    privacy_status: document.getElementById('yt-privacy-select').value,
+                    set_thumbnail: document.getElementById('yt-set-thumb-check').checked
+                })
+            });
+
+            activeInterval = setInterval(async () => {
+                if (isCancelled) {
+                    clearInterval(activeInterval);
+                    return;
+                }
+                try {
+                    const res = await fetch(`/status/${jid}`);
+                    const data = await res.json();
+                    document.getElementById('ai-status-title').innerText = data.msg || "...";
+                    const pct = Math.round(data.pct || 0);
+                    document.getElementById('ai-progress-bar').style.width = pct + '%';
+                    document.getElementById('ai-status-percent').innerText = pct + '%';
+
+                    if (data.state === 'done') {
+                        clearInterval(activeInterval);
+                        activeInterval = null;
+                        currentJobId = null;
+                        document.getElementById('ai-progress-section').classList.add('hidden');
+
+                        const box = document.getElementById('yt-result-box');
+                        const txt = document.getElementById('yt-result-text');
+                        const link = document.getElementById('yt-watch-link');
+                        txt.innerText = i18n[currentUILang].yt_success_prefix + (data.youtube_url || '') + (data.thumbnail_set ? i18n[currentUILang].yt_thumb_ok : '');
+                        if (data.youtube_url) {
+                            link.href = data.youtube_url;
+                            link.classList.remove('hidden');
+                        } else {
+                            link.classList.add('hidden');
+                        }
+                        box.classList.remove('hidden');
+                    } else if (data.state === 'error' || data.state === 'cancelled') {
+                        clearInterval(activeInterval);
+                        activeInterval = null;
+                        currentJobId = null;
+                        document.getElementById('ai-progress-section').classList.add('hidden');
+                        if (data.state === 'error' && data.msg) {
+                            alert(data.msg);
+                        }
+                    }
+                } catch (e) {}
             }, 1000);
         }
 
         setUILanguage(currentUILang);
         loadCustomTags();
         loadAvailableLanguages();
+        checkSystemHealth(true);
     </script>
 </body>
 </html>
