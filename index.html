@@ -16,105 +16,247 @@
 <body class="min-h-screen flex flex-col justify-between">
 
     <header class="border-b border-slate-800 glass-panel sticky top-0 z-40">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
             <div class="flex items-center gap-3">
                 <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-sky-500 flex items-center justify-center shadow-lg shadow-indigo-500/20">
                     <i class="fa-solid font-bold text-white text-xl fa-cross"></i>
                 </div>
                 <div>
                     <h1 class="font-bold text-lg leading-tight text-white">PreachCut</h1>
-                    <p class="text-xs text-slate-400" data-i18n="subtitle">Lokaler KI Predigt-Video-Editor</p>
+                    <p class="text-xs text-slate-400">Lokaler KI Predigt-Video-Editor</p>
                 </div>
             </div>
 
-            <div class="flex items-center gap-3">
-                <button id="files-status-btn" onclick="openFilesModal(true)" class="px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-950/40 hover:bg-amber-900/50 text-xs font-semibold text-amber-200 transition flex items-center gap-1.5">
+            <!-- Segmented Button für Arbeitsmodus -->
+            <div class="hidden md:flex bg-slate-900 p-1 rounded-xl border border-slate-800 text-xs">
+                <button id="mode-btn-manual" onclick="setWorkMode('manual')" class="px-3 py-1 rounded-lg font-semibold text-slate-400 hover:text-white transition">Manuell</button>
+                <button id="mode-btn-mixed" onclick="setWorkMode('mixed')" class="px-3 py-1 rounded-lg font-semibold bg-indigo-600 text-white transition">Gemischt</button>
+                <button id="mode-btn-agent" onclick="setWorkMode('agent')" class="px-3 py-1 rounded-lg font-semibold text-slate-400 hover:text-white transition">Agent</button>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <button onclick="openSettingsDrawer()" class="px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900/80 hover:bg-slate-800 text-xs font-semibold text-slate-200 transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-sliders text-indigo-400"></i>
+                    <span>Einstellungen</span>
+                </button>
+                <button id="files-status-btn" onclick="openOnboardingModal(2)" class="px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-950/40 hover:bg-amber-900/50 text-xs font-semibold text-amber-200 transition flex items-center gap-1.5">
                     <i class="fa-solid fa-triangle-exclamation text-amber-400"></i>
-                    <span id="files-status-label" data-i18n="missing_files_btn">Fehlende Dateien</span>
+                    <span id="files-status-label">Setup & Dateien</span>
                 </button>
                 <button onclick="resetAll()" class="px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900/80 hover:bg-slate-800 text-xs font-semibold text-slate-300 hover:text-white transition flex items-center gap-1.5">
                     <i class="fa-solid fa-rotate-left text-slate-400"></i>
-                    <span data-i18n="reset_btn">Zurücksetzen</span>
+                    <span>Reset</span>
                 </button>
-                <div class="flex bg-slate-900 p-1 rounded-xl border border-slate-800 text-xs">
-                    <button id="ui-lang-de" onclick="setUILanguage('de')" class="px-3 py-1 rounded-lg font-semibold bg-indigo-600 text-white transition">DE</button>
-                    <button id="ui-lang-en" onclick="setUILanguage('en')" class="px-3 py-1 rounded-lg font-semibold text-slate-400 hover:text-white transition">EN</button>
-                </div>
             </div>
         </div>
     </header>
 
-    <!-- Popup / Modal für fehlende Dateien & Drag-and-Drop -->
-    <div id="missing-files-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <!-- Mehrstufiges Erststart-Popover / Modal (1: Willkommen & Modus, 2: Gemeinde & Design, 3: Fehlende Dateien) -->
+    <div id="onboarding-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
         <div class="glass-panel border border-slate-700 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div class="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
                 <div>
-                    <h2 class="text-lg font-bold text-white flex items-center gap-2">
-                        <i class="fa-solid fa-folder-plus text-amber-400"></i>
-                        <span data-i18n="modal_title">Fehlende Projektdateien & Setup</span>
-                    </h2>
-                    <p class="text-xs text-slate-400 mt-1" data-i18n="modal_desc">Erzeuge fehlende Standarddateien automatisch oder ziehe heruntergeladene Dateien (z. B. client_secret.json) direkt hierher.</p>
+                    <div class="flex items-center gap-2 text-xs font-bold uppercase text-indigo-400">
+                        <span>Schritt <span id="step-num">1</span> / 3</span>
+                    </div>
+                    <h2 id="step-title" class="text-lg font-bold text-white mt-0.5">Willkommen bei PreachCut</h2>
                 </div>
-                <button onclick="closeFilesModal()" class="p-2 text-slate-400 hover:text-white rounded-lg">
+                <button onclick="closeOnboardingModal()" class="p-2 text-slate-400 hover:text-white rounded-lg">
                     <i class="fa-solid fa-xmark text-lg"></i>
                 </button>
             </div>
 
-            <div id="missing-files-list" class="space-y-3"></div>
-
-            <div id="modal-dropzone"
-                 onclick="document.getElementById('modal-file-input').click()"
-                 ondragover="handleModalDragOver(event)"
-                 ondragleave="handleModalDragLeave(event)"
-                 ondrop="handleModalDrop(event)"
-                 class="border-2 border-dashed border-slate-600 hover:border-indigo-400 rounded-xl p-5 text-center bg-slate-900/60 cursor-pointer transition space-y-2">
-                <input type="file" id="modal-file-input" multiple class="hidden" onchange="handleModalFileSelect(event)">
-                <div class="w-11 h-11 rounded-full bg-indigo-500/15 text-indigo-400 flex items-center justify-center mx-auto">
-                    <i class="fa-solid fa-file-import text-lg"></i>
+            <!-- Step 1: Welcome & Work Mode -->
+            <div id="onboarding-step-1" class="space-y-4">
+                <p class="text-xs text-slate-300 leading-relaxed">
+                    PreachCut schneidet Predigtvideos lokal, erkennt Bibelstellen und Tags, erzeugt Thumbnails und 9:16-Shorts (inkl. Vers-Split wie 19a/19b und Gemeinde-Layer bei eingebrannten Folien) und unterstützt den direkten YouTube-Upload.
+                </p>
+                <div class="space-y-2.5">
+                    <p class="text-xs font-bold uppercase text-slate-400">Arbeitsmodus wählen</p>
+                    <label class="block p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 cursor-pointer">
+                        <div class="flex items-center gap-2.5">
+                            <input type="radio" name="modal_mode" value="agent" class="text-indigo-600">
+                            <span class="text-xs font-bold text-white">Vollständiger Agenten-Modus</span>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-1 pl-6">Passt Schnitt, Vers-Splits, Shorts, Thumbnails und Texte eigenständig an und benachrichtigt dich per E-Mail, sobald alles fertig ist.</p>
+                    </label>
+                    <label class="block p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 cursor-pointer">
+                        <div class="flex items-center gap-2.5">
+                            <input type="radio" name="modal_mode" value="mixed" checked class="text-indigo-600">
+                            <span class="text-xs font-bold text-white">Gemischter Modus</span>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-1 pl-6">Du behältst die Kontrolle und kannst einzelne Aufgaben gezielt an einen Agenten delegieren.</p>
+                    </label>
+                    <label class="block p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 cursor-pointer">
+                        <div class="flex items-center gap-2.5">
+                            <input type="radio" name="modal_mode" value="manual" class="text-indigo-600">
+                            <span class="text-xs font-bold text-white">Manueller Modus</span>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-1 pl-6">Klassische manuelle Steuerung aller Schritte direkt über die Oberfläche.</p>
+                    </label>
                 </div>
-                <p class="text-xs font-semibold text-slate-200" data-i18n="modal_drop_text">Dateien hierher ziehen oder klicken – sie werden automatisch am richtigen Ort abgelegt.</p>
-                <p class="text-[11px] text-slate-400" data-i18n="modal_drop_hint">Unterstützt: client_secret*.json, requirements.txt, Sprachdateien (*.json), favicon.png</p>
             </div>
 
-            <div id="modal-feedback" class="hidden text-xs rounded-xl p-3 border"></div>
+            <!-- Step 2: Brand & Church Design -->
+            <div id="onboarding-step-2" class="hidden space-y-4">
+                <p class="text-xs text-slate-400">Einmalig gepflegt und lokal unter <code class="text-slate-200">brand/brand.json</code> gespeichert. Links können Farben/Namen vorschlagen.</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 mb-1">Webseite der Gemeinde</label>
+                        <input type="url" id="ob-website" placeholder="https://..." class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 mb-1">Instagram-Link</label>
+                        <input type="url" id="ob-instagram" placeholder="https://instagram.com/..." class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
+                    </div>
+                </div>
+                <button type="button" onclick="suggestBrandFromOnboarding()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-xs font-semibold text-sky-300">
+                    <i class="fa-solid fa-wand-magic-sparkles mr-1"></i> Vorschlag aus Links ableiten
+                </button>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 mb-1">Gemeindename</label>
+                        <input type="text" id="ob-church-name" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 mb-1">Short-Hintergrund (Hex)</label>
+                        <input type="text" id="ob-short-bg" value="#0F172A" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200 font-mono">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 mb-1">Short-Schriftfarbe (Hex)</label>
+                        <input type="text" id="ob-short-fg" value="#F8FAFC" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200 font-mono">
+                    </div>
+                </div>
+            </div>
 
-            <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
-                <button id="generate-missing-btn" onclick="generateMissingNow()" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl transition flex items-center gap-2">
-                    <i class="fa-solid fa-wand-magic-sparkles"></i>
-                    <span data-i18n="generate_btn">Fehlende Standarddateien erzeugen</span>
+            <!-- Step 3: Missing Files & Drag-and-Drop -->
+            <div id="onboarding-step-3" class="hidden space-y-4">
+                <div id="missing-files-list" class="space-y-3"></div>
+                <div id="modal-dropzone"
+                     onclick="document.getElementById('modal-file-input').click()"
+                     ondragover="handleModalDragOver(event)"
+                     ondragleave="handleModalDragLeave(event)"
+                     ondrop="handleModalDrop(event)"
+                     class="border-2 border-dashed border-slate-600 hover:border-indigo-400 rounded-xl p-5 text-center bg-slate-900/60 cursor-pointer transition space-y-1.5">
+                    <input type="file" id="modal-file-input" multiple class="hidden" onchange="handleModalFileSelect(event)">
+                    <p class="text-xs font-semibold text-slate-200">Dateien hierher ziehen oder klicken – sie werden automatisch am richtigen Ort abgelegt.</p>
+                    <p class="text-[11px] text-slate-400">client_secret*.json & requirements.txt → setup/ | Sprach-JSON → languages/ | Logo/Font → brand/</p>
+                </div>
+                <div id="modal-feedback" class="hidden text-xs rounded-xl p-3 border"></div>
+                <button id="generate-missing-btn" onclick="generateMissingNow()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl transition">
+                    Fehlende Standarddateien erzeugen
                 </button>
-                <button onclick="closeFilesModal()" class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl transition" data-i18n="close_btn">
-                    Schließen
-                </button>
+            </div>
+
+            <div class="flex items-center justify-between gap-3 pt-3 border-t border-slate-800">
+                <button id="prev-step-btn" onclick="prevOnboardingStep()" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-xs font-semibold rounded-xl">Zurück</button>
+                <div class="flex items-center gap-2">
+                    <button id="next-step-btn" onclick="nextOnboardingStep()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">Weiter</button>
+                    <button id="finish-step-btn" onclick="finishOnboarding()" class="hidden px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl">Speichern & starten</button>
+                </div>
             </div>
         </div>
     </div>
 
+    <!-- Einstellungs-Panel (Modus, Gemeinde-Design, E-Mail-Benachrichtigung) -->
+    <section id="settings-panel" class="hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 w-full">
+        <div class="glass-panel rounded-2xl p-6 border border-indigo-500/30 space-y-5">
+            <div class="flex items-center justify-between">
+                <h2 class="text-lg font-bold text-white"><i class="fa-solid fa-sliders text-indigo-400 mr-2"></i>Einstellungen (Modus, Gemeindedesign & E-Mail)</h2>
+                <button onclick="document.getElementById('settings-panel').classList.add('hidden')" class="text-xs text-slate-400 hover:text-white">Schließen</button>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-1">Gemeindename</label>
+                    <input type="text" id="set-church-name" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-1">Webseite</label>
+                    <input type="text" id="set-website" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-1">Instagram</label>
+                    <input type="text" id="set-instagram" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-1">Primärfarbe</label>
+                    <input type="text" id="set-color-primary" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200 font-mono">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-1">Akzentfarbe</label>
+                    <input type="text" id="set-color-secondary" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200 font-mono">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-1">Short-BG</label>
+                    <input type="text" id="set-color-short-bg" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200 font-mono">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-1">Short-Text</label>
+                    <input type="text" id="set-color-short-fg" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200 font-mono">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-1">Font (Open Source)</label>
+                    <select id="set-font-family" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
+                        <option value="Inter">Inter</option>
+                        <option value="Roboto">Roboto</option>
+                        <option value="Montserrat">Montserrat</option>
+                        <option value="Open Sans">Open Sans</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="border-t border-slate-800 pt-4 grid grid-cols-1 md:grid-cols-4 gap-4">
+                <label class="flex items-center gap-2 text-xs text-slate-200">
+                    <input type="checkbox" id="set-email-enabled" class="rounded bg-slate-950 border-slate-700">
+                    <span>E-Mail bei Agent-Abschluss</span>
+                </label>
+                <input type="email" id="set-email-to" placeholder="Empfänger E-Mail" class="bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
+                <input type="text" id="set-smtp-host" placeholder="SMTP Host (z.B. smtp.gmail.com)" class="bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
+                <input type="password" id="set-smtp-password" placeholder="SMTP Passwort / App-Passwort" class="bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
+            </div>
+
+            <div class="flex justify-end">
+                <button onclick="saveAllSettings()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">Einstellungen speichern</button>
+            </div>
+        </div>
+    </section>
+
     <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 w-full space-y-8">
 
-        <!-- Section 1: Upload & Settings -->
+        <!-- Section 1: Upload & Agent Delegation -->
         <section class="glass-panel rounded-2xl p-6 shadow-xl space-y-6">
-            <div>
-                <h2 class="text-xl font-bold text-white flex items-center gap-2">
-                    <i class="fa-solid fa-cloud-arrow-up text-indigo-400"></i>
-                    <span data-i18n="sec1_title">1. Video & Sprach-Einstellungen</span>
-                </h2>
-                <p class="text-sm text-slate-400" data-i18n="sec1_desc">Lade das Video hoch und wähle die Sprachkonfiguration des Predigers aus.</p>
+            <div class="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                    <h2 class="text-xl font-bold text-white flex items-center gap-2">
+                        <i class="fa-solid fa-cloud-arrow-up text-indigo-400"></i>
+                        <span>1. Video & Arbeitsablauf</span>
+                    </h2>
+                    <p class="text-sm text-slate-400">Lade das Video hoch – im Agenten-Modus läuft alles automatisiert bis zur Benachrichtigung, im gemischten Modus kannst du Aufgaben delegieren.</p>
+                </div>
+
+                <div class="flex flex-wrap gap-2">
+                    <button id="delegate-all-agent-btn" onclick="runFullAgentMode()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition flex items-center gap-2">
+                        <i class="fa-solid fa-robot"></i>
+                        <span>Alles an Agenten übergeben</span>
+                    </button>
+                </div>
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div class="lg:col-span-2 space-y-4">
-                    <div id="video-dropzone" onclick="document.getElementById('video-input').click()" 
-                         class="border-2 border-dashed border-slate-700 hover:border-indigo-500 rounded-xl p-6 text-center bg-slate-900/40 cursor-pointer transition flex flex-col items-center justify-center min-h-[220px] relative overflow-hidden">
+                    <div id="video-dropzone" onclick="document.getElementById('video-input').click()"
+                         class="border-2 border-dashed border-slate-700 hover:border-indigo-500 rounded-xl p-6 text-center bg-slate-900/40 cursor-pointer transition flex flex-col items-center justify-center min-h-[200px]">
                         <input type="file" id="video-input" accept="video/*" class="hidden" onchange="handleVideoSelect(event)">
-                        
-                        <div id="dropzone-prompt" class="space-y-3">
-                            <div class="w-16 h-16 rounded-full bg-slate-800 text-indigo-400 flex items-center justify-center mx-auto">
-                                <i class="fa-solid fa-video text-2xl"></i>
+                        <div id="dropzone-prompt" class="space-y-2">
+                            <div class="w-14 h-14 rounded-full bg-slate-800 text-indigo-400 flex items-center justify-center mx-auto">
+                                <i class="fa-solid fa-video text-xl"></i>
                             </div>
-                            <p class="text-base font-semibold text-slate-200"><span data-i18n="dropzone_text">Predigtvideo hierher ziehen oder</span> <span class="text-indigo-400 hover:underline" data-i18n="browse">durchsuchen</span></p>
+                            <p class="text-sm font-semibold text-slate-200">Predigtvideo hierher ziehen oder <span class="text-indigo-400 hover:underline">durchsuchen</span></p>
                         </div>
-
                         <div id="selected-video-info" class="hidden w-full flex items-center justify-between bg-slate-900/90 p-3 rounded-xl border border-slate-700">
                             <div class="flex items-center gap-3 min-w-0">
                                 <video id="video-thumbnail" class="w-16 h-12 object-cover rounded-lg bg-black border border-slate-700 shrink-0"></video>
@@ -126,78 +268,48 @@
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div onclick="document.getElementById('intro-input').click()" class="border border-dashed border-slate-700 rounded-xl p-3 bg-slate-900/30 cursor-pointer flex items-center justify-between gap-3">
-                            <div class="flex items-center gap-3 min-w-0">
-                                <input type="file" id="intro-input" accept="video/*" class="hidden" onchange="handleIntroSelect(event)">
-                                <i class="fa-solid fa-play text-slate-400"></i>
-                                <span id="intro-label" class="text-xs text-slate-300 truncate" data-i18n="intro_optional">Intro Video (optional)</span>
-                            </div>
+                            <input type="file" id="intro-input" accept="video/*" class="hidden" onchange="handleIntroSelect(event)">
+                            <span id="intro-label" class="text-xs text-slate-300 truncate">Intro Video (optional)</span>
                             <button id="intro-clear-btn" onclick="event.stopPropagation(); clearIntro();" class="hidden text-slate-400 hover:text-red-400"><i class="fa-solid fa-xmark"></i></button>
                         </div>
                         <div onclick="document.getElementById('outro-input').click()" class="border border-dashed border-slate-700 rounded-xl p-3 bg-slate-900/30 cursor-pointer flex items-center justify-between gap-3">
-                            <div class="flex items-center gap-3 min-w-0">
-                                <input type="file" id="outro-input" accept="video/*" class="hidden" onchange="handleOutroSelect(event)">
-                                <i class="fa-solid fa-flag-checkered text-slate-400"></i>
-                                <span id="outro-label" class="text-xs text-slate-300 truncate" data-i18n="outro_optional">Outro Video (optional)</span>
-                            </div>
+                            <input type="file" id="outro-input" accept="video/*" class="hidden" onchange="handleOutroSelect(event)">
+                            <span id="outro-label" class="text-xs text-slate-300 truncate">Outro Video (optional)</span>
                             <button id="outro-clear-btn" onclick="event.stopPropagation(); clearOutro();" class="hidden text-slate-400 hover:text-red-400"><i class="fa-solid fa-xmark"></i></button>
                         </div>
                     </div>
                 </div>
 
-                <div class="space-y-4 flex flex-col justify-between">
+                <div class="space-y-3 flex flex-col justify-between">
                     <div class="space-y-3">
                         <div>
-                            <label class="block text-xs font-bold uppercase text-slate-300 mb-1.5 flex items-center gap-1.5">
-                                <i class="fa-solid fa-language text-indigo-400"></i>
-                                <span data-i18n="audio_lang_label">Erkennungssprache (Audio & Bibelstellen)</span>
-                            </label>
-                            <select id="audio-language-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 font-semibold"></select>
+                            <label class="block text-xs font-bold uppercase text-slate-300 mb-1">Erkennungssprache</label>
+                            <select id="audio-language-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-slate-200 font-semibold"></select>
                         </div>
-
                         <div>
-                            <label class="block text-xs font-bold uppercase text-slate-300 mb-1.5 flex items-center gap-1.5">
-                                <i class="fa-solid fa-tags text-indigo-400"></i>
-                                <span data-i18n="custom_tags_label">Zusätzliche Erkennungs-Tags (z.B. Merksatz)</span>
-                            </label>
-                            <input type="text" id="custom-tags-input" oninput="saveCustomTags()" placeholder="Merksatz, Punkt, Gedanke..." class="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-indigo-500">
+                            <label class="block text-xs font-bold uppercase text-slate-300 mb-1">Zusätzliche Tags</label>
+                            <input type="text" id="custom-tags-input" value="Merksatz, Punkt, Gedanke" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-slate-200">
                         </div>
-
                         <div>
-                            <label class="block text-xs font-bold uppercase text-slate-300 mb-1.5" data-i18n="prompt_label">KI-Kontext (optional)</label>
-                            <textarea id="ai-prompt-input" rows="2" data-i18n-placeholder="prompt_placeholder" placeholder="Z. B. Predigt über Römer 8..." class="w-full bg-slate-900 border border-slate-700 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"></textarea>
-                        </div>
-
-                        <div class="space-y-2 pt-1 border-t border-slate-800">
-                            <label class="flex items-center gap-2.5 cursor-pointer">
-                                <input type="checkbox" id="force-retranscribe-check" class="w-4 h-4 rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 bg-slate-900">
-                                <span class="text-xs text-slate-300" data-i18n="force_retranscribe_label">Transkriptions-Cache ignorieren (Erneute KI-Analyse)</span>
-                            </label>
-                            <label class="flex items-center gap-2.5 cursor-pointer">
-                                <input type="checkbox" id="face-tracking-check" checked class="w-4 h-4 rounded border-slate-700 text-indigo-600 focus:ring-indigo-500 bg-slate-900">
-                                <span class="text-xs text-slate-300" data-i18n="face_tracking_label">Gesichtserkennung für 9:16 Social Short nutzen</span>
-                            </label>
+                            <label class="block text-xs font-bold uppercase text-slate-300 mb-1">KI-Kontext / Prompt</label>
+                            <textarea id="ai-prompt-input" rows="2" placeholder="Z. B. Predigt über Lukas 10..." class="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-slate-200"></textarea>
                         </div>
                     </div>
 
-                    <div class="space-y-2 pt-2">
-                        <button id="start-analysis-btn" onclick="startAIAnalysis()" disabled class="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-600 text-white font-semibold rounded-xl transition" data-i18n="start_analysis">
-                            High-Speed Analyse starten
-                        </button>
-                    </div>
+                    <button id="start-analysis-btn" onclick="startAIAnalysis()" disabled class="w-full py-3 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-600 text-white font-semibold rounded-xl transition">
+                        Analyse starten
+                    </button>
                 </div>
             </div>
         </section>
 
-        <!-- Section 2: Progress -->
+        <!-- Progress Bar -->
         <section id="ai-progress-section" class="hidden glass-panel rounded-2xl p-6 shadow-xl border border-indigo-500/30 space-y-4">
             <div class="flex items-center justify-between gap-4">
-                <h3 id="ai-status-title" class="font-semibold text-slate-200">Analysiere Audio...</h3>
+                <h3 id="ai-status-title" class="font-semibold text-slate-200">Arbeite...</h3>
                 <div class="flex items-center gap-4">
                     <span id="ai-status-percent" class="text-sm font-bold text-indigo-400">0%</span>
-                    <button onclick="cancelActiveJob()" class="px-3.5 py-1.5 bg-red-600/90 hover:bg-red-500 text-white text-xs font-semibold rounded-lg transition flex items-center gap-1.5">
-                        <i class="fa-solid fa-stop"></i>
-                        <span data-i18n="cancel_btn">Abbrechen</span>
-                    </button>
+                    <button onclick="cancelMainJob()" class="px-3.5 py-1.5 bg-red-600/90 hover:bg-red-500 text-white text-xs font-semibold rounded-lg">Abbrechen</button>
                 </div>
             </div>
             <div class="w-full bg-slate-800 h-2.5 rounded-full overflow-hidden">
@@ -205,136 +317,153 @@
             </div>
         </section>
 
-        <!-- Section 3: Editor -->
-        <section id="editor-workspace" class="hidden glass-panel rounded-2xl p-6 shadow-xl space-y-6">
-            <div class="flex items-center justify-between">
+        <!-- Section 2: Trim, Slide Check, Verse Splits (19a/19b) & Short Selection -->
+        <section id="editor-workspace" class="glass-panel rounded-2xl p-6 shadow-xl space-y-6">
+            <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                    <h2 class="text-xl font-bold text-white" data-i18n="sec2_title">2. Erkannte Bibelverse & Merksätze</h2>
+                    <h2 class="text-xl font-bold text-white">2. Schnitt, Folien-Check, Vers-Splits & 9:16-Shorts</h2>
+                    <p class="text-xs text-slate-400">Lange Verse werden automatisch aufgeteilt (z. B. Lukas 10, 19a / 19b); bei bereits vorhandenen Folien im Video kann ein Gemeinde-Layer genutzt werden.</p>
                 </div>
-                <button onclick="resetEditorOnly()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold rounded-xl transition flex items-center gap-1.5">
-                    <i class="fa-solid fa-arrow-left"></i>
-                    <span data-i18n="back_step_btn">Zurück & neu starten</span>
-                </button>
-            </div>
-
-            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
-                <video id="preview-video" controls class="w-full rounded-lg max-h-[340px] bg-black border border-slate-800"></video>
-                <div class="flex justify-end">
-                    <button onclick="captureCurrentFrameAsThumbnail()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-xs font-semibold text-sky-400 hover:text-sky-300 transition flex items-center gap-2">
-                        <i class="fa-solid fa-camera"></i>
-                        <span data-i18n="capture_frame_btn">Aktuellen Video-Frame als Thumbnail speichern</span>
+                <div class="flex flex-wrap gap-2">
+                    <button onclick="delegateTrimAndRender()" class="px-3.5 py-2 bg-indigo-600/80 hover:bg-indigo-600 text-white text-xs font-bold rounded-xl">
+                        Schnitt & Rendern an Agenten
+                    </button>
+                    <button onclick="renderFinalVideos()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">
+                        Videos rendern
                     </button>
                 </div>
             </div>
 
-            <div id="verse-list" class="space-y-4"></div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-1">Startzeit (Sekunden – Anfang wegschneiden)</label>
+                    <input type="number" id="trim-start-input" step="0.5" value="0" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-1">Endzeit (Sekunden – leer = bis Ende)</label>
+                    <input type="number" id="trim-end-input" step="0.5" placeholder="z.B. 2400" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
+                </div>
+            </div>
 
-            <div class="flex flex-col sm:flex-row gap-3">
-                <button onclick="renderFinalVideos()" class="flex-1 py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl shadow-lg transition" data-i18n="render_btn">
-                    Videos jetzt schneiden & rendern
-                </button>
-                <button onclick="resetAll()" class="px-6 py-3.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 font-semibold rounded-xl transition" data-i18n="reset_btn">
-                    Zurücksetzen
-                </button>
+            <!-- Schnell-Splitter für Bibelvers-Textblöcke -->
+            <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-bold uppercase text-sky-300">Bibelvers-Textblock automatisch aufteilen (z. B. 19a / 19b)</span>
+                    <button onclick="splitVerseDraft()" class="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-lg">Vers teilen & als Short-Kandidat anlegen</button>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <input type="text" id="split-ref-input" placeholder="Versstelle (z.B. Lukas 10, 19)" class="bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
+                    <input type="text" id="split-text-input" placeholder="Bibelvers-Textblock einfügen..." class="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
+                </div>
+            </div>
+
+            <div id="short-candidates-list" class="space-y-2.5"></div>
+        </section>
+
+        <!-- Section 3: Parallel Thumbnail Studio (PDF & DOCX) -->
+        <section id="thumbnail-studio-section" class="glass-panel rounded-2xl p-6 shadow-xl border border-sky-500/20 space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-xl font-bold text-white flex items-center gap-2">
+                        <i class="fa-solid fa-wand-magic-sparkles text-sky-400"></i>
+                        <span>3. Thumbnail-Studio (parallel zum Video-Rendern, PDF & DOCX)</span>
+                    </h2>
+                    <p class="text-xs text-slate-400">Läuft unabhängig vom Rendern. Download ist optional.</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div class="lg:col-span-2 space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-400 mb-1">Thumbnail-Titel</label>
+                            <input type="text" id="thumb-custom-title" placeholder="Neuen Titel für das Thumbnail eingeben..." class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-xs text-slate-200">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-400 mb-1">Vorlage (.pdf oder .docx)</label>
+                            <div onclick="document.getElementById('thumb-template-input').click()" class="border border-dashed border-slate-700 hover:border-sky-400 rounded-xl p-2.5 bg-slate-950 cursor-pointer flex items-center justify-between">
+                                <input type="file" id="thumb-template-input" accept=".pdf,.docx" class="hidden" onchange="handleThumbTemplateSelect(event)">
+                                <span id="thumb-template-label" class="text-xs text-slate-300 truncate">PDF oder DOCX wählen (optional)</span>
+                                <button id="thumb-template-clear" onclick="event.stopPropagation(); clearThumbTemplate();" class="hidden text-slate-400 hover:text-red-400"><i class="fa-solid fa-xmark"></i></button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-3">
+                        <button onclick="generateCustomThumbnail()" class="px-5 py-2.5 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-xl">Thumbnail erzeugen</button>
+                        <a id="thumb-studio-download" href="/output/Sermon_Thumbnail_Custom.jpg" download="Sermon_Thumbnail_Custom.jpg" class="hidden px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-xs font-bold rounded-xl">Optional herunterladen (.jpg)</a>
+                    </div>
+                </div>
+
+                <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex flex-col justify-center items-center min-h-[170px]">
+                    <img id="thumb-studio-preview" src="" alt="Thumbnail Preview" class="hidden w-full h-36 object-cover rounded-lg border border-slate-700">
+                    <p id="thumb-studio-empty" class="text-xs text-slate-500 text-center">Noch kein Thumbnail erzeugt. Kein Download nötig.</p>
+                </div>
             </div>
         </section>
 
-        <!-- Section 4: Results & YouTube Upload -->
-        <section id="results-section" class="hidden glass-panel rounded-2xl p-6 shadow-xl border border-emerald-500/30 space-y-6">
-            <div class="flex items-center justify-between">
+        <!-- Section 4: Review & YouTube -->
+        <section id="youtube-section" class="glass-panel rounded-2xl p-6 shadow-xl border border-red-500/20 space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
                 <h2 class="text-xl font-bold text-white flex items-center gap-2">
-                    <i class="fa-solid fa-circle-check text-emerald-400"></i>
-                    <span data-i18n="sec3_title">3. Fertige Videos & YouTube-Thumbnail</span>
+                    <i class="fa-brands fa-youtube text-red-500 text-2xl"></i>
+                    <span>4. Review & YouTube-Veröffentlichung</span>
                 </h2>
+                <span id="yt-active-assets-info" class="text-xs text-slate-400"></span>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div id="thumbnail-result-card" class="hidden bg-slate-900/90 border border-slate-800 rounded-xl p-4 flex flex-col justify-between space-y-3">
-                    <div class="space-y-2">
-                        <span class="text-xs font-bold uppercase text-sky-400 flex items-center gap-1.5">
-                            <i class="fa-solid fa-image"></i>
-                            <span data-i18n="thumb_card_title">YouTube Thumbnail (Beste Szene)</span>
-                        </span>
-                        <img id="best-thumbnail-preview" src="" alt="Best Speaker Scene" class="w-full h-36 object-cover rounded-lg border border-slate-700 bg-black">
-                    </div>
-                    <a id="download-thumb-link" href="/output/Sermon_Thumbnail_Best_Scene.jpg" download="Sermon_Thumbnail_Best_Scene.jpg" class="w-full py-2.5 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-lg text-center transition flex items-center justify-center gap-2">
-                        <i class="fa-solid fa-download"></i>
-                        <span data-i18n="download_thumb_btn">Thumbnail herunterladen (.jpg)</span>
-                    </a>
-                </div>
-
-                <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 flex flex-col justify-between space-y-3">
-                    <div class="space-y-2">
-                        <span class="text-xs font-bold uppercase text-indigo-400 flex items-center gap-1.5">
-                            <i class="fa-solid fa-film"></i>
-                            <span data-i18n="long_card_title">YouTube Langversion (16:9)</span>
-                        </span>
-                        <p class="text-xs text-slate-400" data-i18n="long_card_desc">Fertig geschnittene Predigt inklusive Intro, Folien und Outro.</p>
-                    </div>
-                    <a href="/output/Sermon_Longversion_16x9.mp4" download="Sermon_Longversion_16x9.mp4" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg text-center transition flex items-center justify-center gap-2">
-                        <i class="fa-solid fa-download"></i>
-                        <span data-i18n="download_long_btn">Langversion herunterladen (.mp4)</span>
-                    </a>
-                </div>
-
-                <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-4 flex flex-col justify-between space-y-3">
-                    <div class="space-y-2">
-                        <span class="text-xs font-bold uppercase text-purple-400 flex items-center gap-1.5">
-                            <i class="fa-solid fa-mobile-screen"></i>
-                            <span data-i18n="short_card_title">Social Media Short (9:16)</span>
-                        </span>
-                        <p class="text-xs text-slate-400" data-i18n="short_card_desc">Hochkant-Highlight-Clip für YouTube Shorts, Reels & TikTok.</p>
-                    </div>
-                    <a href="/output/Sermon_Highlight_Short_9x16.mp4" download="Sermon_Highlight_Short_9x16.mp4" class="w-full py-2.5 bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold rounded-lg text-center transition flex items-center justify-center gap-2">
-                        <i class="fa-solid fa-download"></i>
-                        <span data-i18n="download_short_btn">Short herunterladen (.mp4)</span>
-                    </a>
-                </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <a href="/output/Sermon_Longversion_16x9.mp4" download="Sermon_Longversion_16x9.mp4" class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-indigo-500 text-xs font-semibold text-indigo-300 flex items-center justify-between">
+                    <span>Langversion (16:9)</span>
+                    <i class="fa-solid fa-download"></i>
+                </a>
+                <a href="/output/Sermon_Highlight_Short_9x16.mp4" download="Sermon_Highlight_Short_9x16.mp4" class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-purple-500 text-xs font-semibold text-purple-300 flex items-center justify-between">
+                    <span>Short (9:16)</span>
+                    <i class="fa-solid fa-download"></i>
+                </a>
+                <button onclick="requestYouTubeSuggestions()" class="p-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-sky-300 flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-sparkles"></i>
+                    <span>Titel & Beschreibung vorschlagen</span>
+                </button>
             </div>
 
-            <!-- YouTube Direct Upload Panel -->
-            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-5 space-y-4">
-                <h3 class="text-base font-bold text-white flex items-center gap-2">
-                    <i class="fa-brands fa-youtube text-red-500 text-xl"></i>
-                    <span data-i18n="yt_upload_title">Direkt auf YouTube hochladen (inkl. Thumbnail)</span>
-                </h3>
+            <div class="space-y-2">
+                <label class="block text-xs font-bold text-slate-400">Titel</label>
+                <input type="text" id="yt-title-input" maxlength="100" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
+                <div id="yt-title-suggestions" class="flex flex-wrap gap-2"></div>
+            </div>
 
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div class="md:col-span-2">
-                        <label class="block text-xs font-bold uppercase text-slate-400 mb-1" data-i18n="yt_title_label">Videotitel</label>
-                        <input type="text" id="yt-title-input" maxlength="100" data-i18n-placeholder="yt_title_placeholder" placeholder="Predigt – Titel eingeben..." class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-red-500">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold uppercase text-slate-400 mb-1" data-i18n="yt_privacy_label">Sichtbarkeit</label>
-                        <select id="yt-privacy-select" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-red-500 font-semibold">
-                            <option value="unlisted" data-i18n="yt_unlisted">Nicht gelistet</option>
-                            <option value="private" data-i18n="yt_private">Privat</option>
-                            <option value="public" data-i18n="yt_public">Öffentlich</option>
-                        </select>
-                    </div>
-                </div>
-
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                    <label class="block text-xs font-bold uppercase text-slate-400 mb-1" data-i18n="yt_desc_label">Beschreibung</label>
-                    <textarea id="yt-desc-input" rows="2" data-i18n-placeholder="yt_desc_placeholder" placeholder="Bibelstellen, Merksätze & Infos zur Predigt..." class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200 focus:outline-none focus:border-red-500"></textarea>
+                    <label class="block text-xs font-bold text-slate-400 mb-1">Prompt für Beschreibung</label>
+                    <textarea id="yt-desc-prompt" rows="2" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200"></textarea>
                 </div>
-
-                <div class="flex flex-wrap items-center justify-between gap-4 pt-1">
-                    <label class="flex items-center gap-2 cursor-pointer">
-                        <input type="checkbox" id="yt-set-thumb-check" checked class="w-4 h-4 rounded border-slate-700 text-red-600 focus:ring-red-500 bg-slate-950">
-                        <span class="text-xs text-slate-300" data-i18n="yt_set_thumb_label">Extrahiertes Thumbnail automatisch als YouTube-Vorschaubild setzen</span>
-                    </label>
-
-                    <button onclick="uploadToYouTube()" class="px-5 py-2.5 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-lg transition flex items-center gap-2">
-                        <i class="fa-brands fa-youtube text-base"></i>
-                        <span data-i18n="yt_upload_btn">Auf YouTube hochladen</span>
-                    </button>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 mb-1">Eigene Ergänzungen</label>
+                    <textarea id="yt-custom-addition" rows="2" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200"></textarea>
                 </div>
+            </div>
 
-                <div id="yt-result-box" class="hidden p-3.5 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-200 flex items-center justify-between gap-4">
-                    <span id="yt-result-text"></span>
-                    <a id="yt-watch-link" href="#" target="_blank" rel="noopener noreferrer" class="font-bold underline text-emerald-300 hover:text-white shrink-0">YouTube</a>
-                </div>
+            <div>
+                <label class="block text-xs font-bold text-slate-400 mb-1">Beschreibung</label>
+                <textarea id="yt-desc-input" rows="4" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200"></textarea>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-4">
+                <select id="yt-privacy-select" class="bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200 font-semibold">
+                    <option value="unlisted">Nicht gelistet</option>
+                    <option value="private">Privat</option>
+                    <option value="public">Öffentlich</option>
+                </select>
+                <button onclick="uploadToYouTube()" class="px-5 py-2.5 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-lg flex items-center gap-2">
+                    <i class="fa-brands fa-youtube"></i>
+                    <span>Auf YouTube hochladen</span>
+                </button>
+            </div>
+
+            <div id="yt-result-box" class="hidden p-3.5 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-200 flex items-center justify-between">
+                <span id="yt-result-text"></span>
+                <a id="yt-watch-link" href="#" target="_blank" rel="noopener noreferrer" class="font-bold underline text-emerald-300">YouTube</a>
             </div>
         </section>
 
@@ -342,344 +471,335 @@
 
     <script>
         let SID = "session_" + Math.random().toString(36).substring(2, 9);
-        let uploadedVideoFile = null, uploadedIntroFile = null, uploadedOutroFile = null;
-        let activeInterval = null, currentJobId = null, isCancelled = false;
-        let currentUILang = localStorage.getItem('preachcut_ui_lang') || 'de';
-        let modalAutoShownOnce = false;
+        let uploadedVideoFile = null, uploadedIntroFile = null, uploadedOutroFile = null, uploadedThumbTemplate = null;
+        let activeThumbnailFile = "Sermon_Thumbnail_Custom.jpg";
+        let currentWorkMode = "mixed";
+        let onboardingStep = 1;
+        let mainInterval = null, currentMainJobId = null;
+        let shortCandidates = [];
 
-        const i18n = {
-            de: {
-                subtitle: "Lokaler KI Predigt-Video-Editor",
-                missing_files_btn: "Fehlende Dateien",
-                all_files_ok_btn: "Dateien OK",
-                modal_title: "Fehlende Projektdateien & Setup",
-                modal_desc: "Erzeuge fehlende Standarddateien automatisch oder ziehe heruntergeladene Dateien (z. B. client_secret.json) direkt hierher.",
-                modal_drop_text: "Dateien hierher ziehen oder klicken – sie werden automatisch am richtigen Ort abgelegt.",
-                modal_drop_hint: "Unterstützt: client_secret*.json, requirements.txt, Sprachdateien (*.json), favicon.png",
-                generate_btn: "Fehlende Standarddateien erzeugen",
-                close_btn: "Schließen",
-                google_link_label: "Google Cloud Console öffnen",
-                target_label: "Zielort",
-                all_complete_msg: "Alle geprüften Projektdateien sind vorhanden.",
-                created_msg: "Erzeugt: ",
-                saved_msg: "Gespeichert unter: ",
-                reset_btn: "Zurücksetzen",
-                cancel_btn: "Abbrechen",
-                back_step_btn: "Zurück & neu starten",
-                sec1_title: "1. Video & Sprach-Einstellungen",
-                sec1_desc: "Lade das Video hoch und wähle die Sprachkonfiguration des Predigers aus.",
-                dropzone_text: "Predigtvideo hierher ziehen oder",
-                browse: "durchsuchen",
-                intro_optional: "Intro Video (optional)",
-                outro_optional: "Outro Video (optional)",
-                audio_lang_label: "Erkennungssprache (Audio & Bibelstellen)",
-                custom_tags_label: "Zusätzliche Erkennungs-Tags (z.B. Merksatz)",
-                prompt_label: "KI-Kontext (optional)",
-                prompt_placeholder: "Z. B. Predigt über Römer 8...",
-                force_retranscribe_label: "Transkriptions-Cache ignorieren (Erneute KI-Analyse)",
-                face_tracking_label: "Gesichtserkennung für 9:16 Social Short nutzen",
-                start_analysis: "High-Speed Analyse starten",
-                uploading_msg: "Lade Video hoch...",
-                sec2_title: "2. Erkannte Bibelverse & Merksätze",
-                capture_frame_btn: "Aktuellen Video-Frame als Thumbnail speichern",
-                render_btn: "Videos jetzt schneiden & rendern",
-                sec3_title: "3. Fertige Videos & YouTube-Thumbnail",
-                thumb_card_title: "YouTube Thumbnail (Beste Szene)",
-                download_thumb_btn: "Thumbnail herunterladen (.jpg)",
-                long_card_title: "YouTube Langversion (16:9)",
-                long_card_desc: "Fertig geschnittene Predigt inklusive Intro, Folien und Outro.",
-                download_long_btn: "Langversion herunterladen (.mp4)",
-                short_card_title: "Social Media Short (9:16)",
-                short_card_desc: "Hochkant-Highlight-Clip für YouTube Shorts, Reels & TikTok.",
-                download_short_btn: "Short herunterladen (.mp4)",
-                yt_upload_title: "Direkt auf YouTube hochladen (inkl. Thumbnail)",
-                yt_title_label: "Videotitel",
-                yt_title_placeholder: "Predigt – Titel eingeben...",
-                yt_privacy_label: "Sichtbarkeit",
-                yt_unlisted: "Nicht gelistet",
-                yt_private: "Privat",
-                yt_public: "Öffentlich",
-                yt_desc_label: "Beschreibung",
-                yt_desc_placeholder: "Bibelstellen, Merksätze & Infos zur Predigt...",
-                yt_set_thumb_label: "Extrahiertes Thumbnail automatisch als YouTube-Vorschaubild setzen",
-                yt_upload_btn: "Auf YouTube hochladen",
-                yt_success_prefix: "Hochgeladen: ",
-                yt_thumb_ok: " (Thumbnail gesetzt)"
-            },
-            en: {
-                subtitle: "Local AI Sermon Video Editor",
-                missing_files_btn: "Missing Files",
-                all_files_ok_btn: "Files OK",
-                modal_title: "Missing Project Files & Setup",
-                modal_desc: "Generate missing default files automatically or drop downloaded files (e.g. client_secret.json) right here.",
-                modal_drop_text: "Drop files here or click – they will be placed in the right location automatically.",
-                modal_drop_hint: "Supported: client_secret*.json, requirements.txt, language files (*.json), favicon.png",
-                generate_btn: "Generate Missing Default Files",
-                close_btn: "Close",
-                google_link_label: "Open Google Cloud Console",
-                target_label: "Target path",
-                all_complete_msg: "All checked project files are present.",
-                created_msg: "Created: ",
-                saved_msg: "Saved to: ",
-                reset_btn: "Reset",
-                cancel_btn: "Cancel",
-                back_step_btn: "Back & Restart",
-                sec1_title: "1. Video & Language Settings",
-                sec1_desc: "Upload sermon video and select the speaker's language profile.",
-                dropzone_text: "Drag sermon video here or",
-                browse: "browse",
-                intro_optional: "Intro Video (optional)",
-                outro_optional: "Outro Video (optional)",
-                audio_lang_label: "Recognition Language (Audio & Verses)",
-                custom_tags_label: "Additional Recognition Tags (e.g. Merksatz)",
-                prompt_label: "AI Context (optional)",
-                prompt_placeholder: "E.g. Sermon about Romans 8...",
-                force_retranscribe_label: "Ignore transcription cache (Force re-analysis)",
-                face_tracking_label: "Use face tracking for 9:16 social short",
-                start_analysis: "Start AI Analysis",
-                uploading_msg: "Uploading video...",
-                sec2_title: "2. Detected Bible Verses & Slides",
-                capture_frame_btn: "Save Current Video Frame as Thumbnail",
-                render_btn: "Render Videos Now",
-                sec3_title: "3. Rendered Videos & YouTube Thumbnail",
-                thumb_card_title: "YouTube Thumbnail (Best Scene)",
-                download_thumb_btn: "Download Thumbnail (.jpg)",
-                long_card_title: "YouTube Long Version (16:9)",
-                long_card_desc: "Edited sermon including intro, slides, and outro.",
-                download_long_btn: "Download Long Version (.mp4)",
-                short_card_title: "Social Media Short (9:16)",
-                short_card_desc: "Vertical highlight clip for YouTube Shorts, Reels & TikTok.",
-                download_short_btn: "Download Short (.mp4)",
-                yt_upload_title: "Upload Directly to YouTube (incl. Thumbnail)",
-                yt_title_label: "Video Title",
-                yt_title_placeholder: "Enter sermon title...",
-                yt_privacy_label: "Visibility",
-                yt_unlisted: "Unlisted",
-                yt_private: "Private",
-                yt_public: "Public",
-                yt_desc_label: "Description",
-                yt_desc_placeholder: "Scriptures, key takeaways & sermon notes...",
-                yt_set_thumb_label: "Automatically set extracted thumbnail on YouTube",
-                yt_upload_btn: "Upload to YouTube",
-                yt_success_prefix: "Uploaded: ",
-                yt_thumb_ok: " (Thumbnail set)"
-            }
-        };
-
-        function setUILanguage(lang) {
-            currentUILang = lang;
-            localStorage.setItem('preachcut_ui_lang', lang);
-
-            document.querySelectorAll('[data-i18n]').forEach(el => {
-                const key = el.getAttribute('data-i18n');
-                if (i18n[lang] && i18n[lang][key]) el.innerText = i18n[lang][key];
+        function renderWorkModeButtons() {
+            ['manual', 'mixed', 'agent'].forEach(m => {
+                const btn = document.getElementById(`mode-btn-${m}`);
+                if (!btn) return;
+                btn.className = (m === currentWorkMode)
+                    ? 'px-3 py-1 rounded-lg font-semibold bg-indigo-600 text-white transition'
+                    : 'px-3 py-1 rounded-lg font-semibold text-slate-400 hover:text-white transition';
             });
-
-            document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
-                const key = el.getAttribute('data-i18n-placeholder');
-                if (i18n[lang] && i18n[lang][key]) el.placeholder = i18n[lang][key];
-            });
-
-            document.getElementById('ui-lang-de').className = lang === 'de' ? 'px-3 py-1 rounded-lg font-semibold bg-indigo-600 text-white transition' : 'px-3 py-1 rounded-lg font-semibold text-slate-400 hover:text-white transition';
-            document.getElementById('ui-lang-en').className = lang === 'en' ? 'px-3 py-1 rounded-lg font-semibold bg-indigo-600 text-white transition' : 'px-3 py-1 rounded-lg font-semibold text-slate-400 hover:text-white transition';
-            checkSystemHealth(false);
-        }
-
-        function renderMissingFilesList(missing) {
-            const container = document.getElementById('missing-files-list');
-            const genBtn = document.getElementById('generate-missing-btn');
-            container.innerHTML = '';
-
-            if (!missing || missing.length === 0) {
-                genBtn.classList.add('hidden');
-                container.innerHTML = `<div class="p-4 rounded-xl bg-emerald-950/40 border border-emerald-500/30 text-xs text-emerald-200 flex items-center gap-2.5">
-                    <i class="fa-solid fa-circle-check text-emerald-400 text-base"></i>
-                    <span>${i18n[currentUILang].all_complete_msg}</span>
-                </div>`;
-                return;
-            }
-
-            const hasGeneratable = missing.some(m => m.can_generate);
-            genBtn.classList.toggle('hidden', !hasGeneratable);
-
-            missing.forEach(item => {
-                const desc = currentUILang === 'en' ? item.desc_en : item.desc_de;
-                const card = document.createElement('div');
-                card.className = 'p-4 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2';
-                card.innerHTML = `
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                        <div class="font-bold text-xs text-white flex items-center gap-2">
-                            <span class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono">${item.name}</span>
-                            <span class="text-slate-400 font-normal">${i18n[currentUILang].target_label}: <code class="text-slate-300">${item.target_display}</code></span>
-                        </div>
-                        ${item.google_url ? `<a href="${item.google_url}" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-sky-400 hover:text-sky-300 underline flex items-center gap-1"><i class="fa-solid fa-arrow-up-right-from-square"></i>${i18n[currentUILang].google_link_label}</a>` : ''}
-                    </div>
-                    <p class="text-xs text-slate-300 leading-relaxed">${desc}</p>
-                `;
-                container.appendChild(card);
+            document.querySelectorAll('input[name="modal_mode"]').forEach(r => {
+                r.checked = (r.value === currentWorkMode);
             });
         }
 
-        function updateHeaderStatusButton(missing) {
-            const btn = document.getElementById('files-status-btn');
-            const label = document.getElementById('files-status-label');
-            if (!missing || missing.length === 0) {
-                btn.className = 'px-3 py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-950/30 hover:bg-emerald-900/40 text-xs font-semibold text-emerald-300 transition flex items-center gap-1.5';
-                btn.innerHTML = `<i class="fa-solid fa-circle-check text-emerald-400"></i><span>${i18n[currentUILang].all_files_ok_btn}</span>`;
-            } else {
-                btn.className = 'px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-950/40 hover:bg-amber-900/50 text-xs font-semibold text-amber-200 transition flex items-center gap-1.5';
-                btn.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-amber-400"></i><span>${i18n[currentUILang].missing_files_btn} (${missing.length})</span>`;
-            }
-        }
-
-        async function checkSystemHealth(autoOpenIfMissing = false) {
+        async function setWorkMode(mode) {
+            currentWorkMode = mode;
+            renderWorkModeButtons();
             try {
-                const res = await fetch('/api/health');
+                await fetch('/api/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ work_mode: mode })
+                });
+            } catch (e) {}
+        }
+
+        function updateOnboardingStepUI() {
+            [1, 2, 3].forEach(s => {
+                document.getElementById(`onboarding-step-${s}`).classList.toggle('hidden', s !== onboardingStep);
+            });
+            document.getElementById('step-num').innerText = onboardingStep;
+            const titles = {
+                1: "Willkommen & Arbeitsmodus",
+                2: "Gemeinde & Design (brand.json)",
+                3: "Fehlende Dateien & Zugänge (setup/)"
+            };
+            document.getElementById('step-title').innerText = titles[onboardingStep];
+            document.getElementById('prev-step-btn').disabled = onboardingStep === 1;
+            document.getElementById('next-step-btn').classList.toggle('hidden', onboardingStep === 3);
+            document.getElementById('finish-step-btn').classList.toggle('hidden', onboardingStep !== 3);
+        }
+
+        function openOnboardingModal(step = 1) {
+            onboardingStep = step;
+            updateOnboardingStepUI();
+            checkSystemHealth(false);
+            document.getElementById('onboarding-modal').classList.remove('hidden');
+        }
+
+        function closeOnboardingModal() {
+            document.getElementById('onboarding-modal').classList.add('hidden');
+        }
+
+        function nextOnboardingStep() {
+            if (onboardingStep === 1) {
+                const checked = document.querySelector('input[name="modal_mode"]:checked');
+                if (checked) setWorkMode(checked.value);
+            }
+            if (onboardingStep < 3) {
+                onboardingStep++;
+                updateOnboardingStepUI();
+            }
+        }
+
+        function prevOnboardingStep() {
+            if (onboardingStep > 1) {
+                onboardingStep--;
+                updateOnboardingStepUI();
+            }
+        }
+
+        async function suggestBrandFromOnboarding() {
+            const w = document.getElementById('ob-website').value.trim();
+            const ig = document.getElementById('ob-instagram').value.trim();
+            const res = await fetch('/api/brand-suggest', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ website_url: w, instagram_url: ig })
+            });
+            const data = await res.json();
+            if (data.ok && data.suggestion) {
+                document.getElementById('ob-church-name').value = data.suggestion.church_name || '';
+                document.getElementById('ob-short-bg').value = data.suggestion.colors?.short_bg || '#0F172A';
+                document.getElementById('ob-short-fg').value = data.suggestion.colors?.short_fg || '#F8FAFC';
+            }
+        }
+
+        async function finishOnboarding() {
+            await fetch('/api/brand', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    church_name: document.getElementById('ob-church-name').value.trim() || 'Meine Gemeinde',
+                    website_url: document.getElementById('ob-website').value.trim(),
+                    instagram_url: document.getElementById('ob-instagram').value.trim(),
+                    colors: {
+                        short_bg: document.getElementById('ob-short-bg').value.trim() || '#0F172A',
+                        short_fg: document.getElementById('ob-short-fg').value.trim() || '#F8FAFC'
+                    }
+                })
+            });
+            await fetch('/api/settings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ work_mode: currentWorkMode, onboarding_completed: true })
+            });
+            closeOnboardingModal();
+            await loadSettingsAndBrand();
+        }
+
+        async function openSettingsDrawer() {
+            await loadSettingsAndBrand();
+            document.getElementById('settings-panel').classList.remove('hidden');
+        }
+
+        async function loadSettingsAndBrand() {
+            try {
+                const res = await fetch('/api/settings');
                 const data = await res.json();
-                const missing = data.missing || [];
-                updateHeaderStatusButton(missing);
-                renderMissingFilesList(missing);
-                if (autoOpenIfMissing && missing.length > 0 && !modalAutoShownOnce) {
-                    modalAutoShownOnce = true;
-                    document.getElementById('missing-files-modal').classList.remove('hidden');
+                const s = data.settings || {};
+                const b = data.brand || {};
+
+                currentWorkMode = s.work_mode || 'mixed';
+                renderWorkModeButtons();
+
+                document.getElementById('ob-church-name').value = b.church_name || '';
+                document.getElementById('ob-website').value = b.website_url || '';
+                document.getElementById('ob-instagram').value = b.instagram_url || '';
+                document.getElementById('ob-short-bg').value = b.colors?.short_bg || '#0F172A';
+                document.getElementById('ob-short-fg').value = b.colors?.short_fg || '#F8FAFC';
+
+                document.getElementById('set-church-name').value = b.church_name || '';
+                document.getElementById('set-website').value = b.website_url || '';
+                document.getElementById('set-instagram').value = b.instagram_url || '';
+                document.getElementById('set-color-primary').value = b.colors?.primary || '#4F46E5';
+                document.getElementById('set-color-secondary').value = b.colors?.secondary || '#0EA5E9';
+                document.getElementById('set-color-short-bg').value = b.colors?.short_bg || '#0F172A';
+                document.getElementById('set-color-short-fg').value = b.colors?.short_fg || '#F8FAFC';
+                document.getElementById('set-font-family').value = b.typography?.font_family || 'Inter';
+
+                const n = s.notifications || {};
+                document.getElementById('set-email-enabled').checked = !!n.email_enabled;
+                document.getElementById('set-email-to').value = n.email_to || '';
+                document.getElementById('set-smtp-host').value = n.smtp_host || '';
+
+                if (!s.onboarding_completed) {
+                    openOnboardingModal(1);
                 }
             } catch (e) {}
         }
 
-        function openFilesModal(forceOpen = false) {
-            if (forceOpen) {
-                document.getElementById('modal-feedback').classList.add('hidden');
+        async function saveAllSettings() {
+            await fetch('/api/brand', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    church_name: document.getElementById('set-church-name').value.trim(),
+                    website_url: document.getElementById('set-website').value.trim(),
+                    instagram_url: document.getElementById('set-instagram').value.trim(),
+                    colors: {
+                        primary: document.getElementById('set-color-primary').value.trim(),
+                        secondary: document.getElementById('set-color-secondary').value.trim(),
+                        short_bg: document.getElementById('set-color-short-bg').value.trim(),
+                        short_fg: document.getElementById('set-color-short-fg').value.trim()
+                    },
+                    typography: {
+                        font_family: document.getElementById('set-font-family').value
+                    }
+                })
+            });
+
+            const smtpPwd = document.getElementById('set-smtp-password').value;
+            await fetch('/api/settings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    work_mode: currentWorkMode,
+                    notifications: {
+                        email_enabled: document.getElementById('set-email-enabled').checked,
+                        email_to: document.getElementById('set-email-to').value.trim(),
+                        smtp_host: document.getElementById('set-smtp-host').value.trim()
+                    },
+                    ...(smtpPwd ? { smtp_password: smtpPwd } : {})
+                })
+            });
+            document.getElementById('set-smtp-password').value = '';
+            document.getElementById('settings-panel').classList.add('hidden');
+        }
+
+        function renderMissingFilesList(missing) {
+            const container = document.getElementById('missing-files-list');
+            container.innerHTML = '';
+            if (!missing || missing.length === 0) {
+                container.innerHTML = `<div class="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/30 text-xs text-emerald-200">Alle geprüften Dateien sind vorhanden.</div>`;
+                return;
             }
-            checkSystemHealth(false);
-            document.getElementById('missing-files-modal').classList.remove('hidden');
+            missing.forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5';
+                div.innerHTML = `
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="font-mono text-xs font-bold text-amber-300">${item.name} → ${item.target_display}</span>
+                        ${item.google_url ? `<a href="${item.google_url}" target="_blank" rel="noopener noreferrer" class="text-xs text-sky-400 underline">Google Cloud Console</a>` : ''}
+                    </div>
+                    <p class="text-xs text-slate-300">${item.desc_de}</p>
+                `;
+                container.appendChild(div);
+            });
         }
 
-        function closeFilesModal() {
-            document.getElementById('missing-files-modal').classList.add('hidden');
-        }
-
-        function showModalFeedback(text, isError = false) {
-            const box = document.getElementById('modal-feedback');
-            box.className = isError
-                ? 'text-xs rounded-xl p-3 border bg-red-950/50 border-red-500/40 text-red-200'
-                : 'text-xs rounded-xl p-3 border bg-emerald-950/50 border-emerald-500/40 text-emerald-200';
-            box.innerText = text;
-            box.classList.remove('hidden');
+        async function checkSystemHealth(autoOpen = false) {
+            try {
+                const res = await fetch('/api/health');
+                const data = await res.json();
+                const missing = data.missing || [];
+                renderMissingFilesList(missing);
+                const btn = document.getElementById('files-status-btn');
+                btn.innerHTML = missing.length === 0
+                    ? `<i class="fa-solid fa-circle-check text-emerald-400"></i><span>Dateien OK</span>`
+                    : `<i class="fa-solid fa-triangle-exclamation text-amber-400"></i><span>Fehlende Dateien (${missing.length})</span>`;
+                if (autoOpen && missing.length > 0) openOnboardingModal(3);
+            } catch (e) {}
         }
 
         async function generateMissingNow() {
-            try {
-                const res = await fetch('/api/generate-missing', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({})
-                });
-                const data = await res.json();
-                if (data.ok) {
-                    if (data.created && data.created.length > 0) {
-                        showModalFeedback(i18n[currentUILang].created_msg + data.created.join(', '));
-                    }
-                    await checkSystemHealth(false);
-                    await loadAvailableLanguages();
-                }
-            } catch (e) {
-                showModalFeedback(String(e), true);
+            const res = await fetch('/api/generate-missing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+            const data = await res.json();
+            if (data.ok && data.created?.length) {
+                const fb = document.getElementById('modal-feedback');
+                fb.className = 'text-xs rounded-xl p-3 border bg-emerald-950/50 border-emerald-500/40 text-emerald-200';
+                fb.innerText = 'Erzeugt: ' + data.created.join(', ');
+                fb.classList.remove('hidden');
             }
+            await checkSystemHealth(false);
         }
 
-        function handleModalDragOver(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            document.getElementById('modal-dropzone').classList.add('border-indigo-400', 'bg-indigo-950/30');
-        }
-
-        function handleModalDragLeave(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            document.getElementById('modal-dropzone').classList.remove('border-indigo-400', 'bg-indigo-950/30');
-        }
-
+        function handleModalDragOver(e) { e.preventDefault(); e.stopPropagation(); }
+        function handleModalDragLeave(e) { e.preventDefault(); e.stopPropagation(); }
         function handleModalDrop(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            document.getElementById('modal-dropzone').classList.remove('border-indigo-400', 'bg-indigo-950/30');
-            const files = e.dataTransfer && e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
-            if (files.length > 0) {
-                uploadDroppedSetupFiles(files);
-            }
+            e.preventDefault(); e.stopPropagation();
+            const files = e.dataTransfer?.files ? Array.from(e.dataTransfer.files) : [];
+            if (files.length) uploadDroppedSetupFiles(files);
         }
-
         function handleModalFileSelect(e) {
-            const files = e.target && e.target.files ? Array.from(e.target.files) : [];
-            if (files.length > 0) {
-                uploadDroppedSetupFiles(files);
-            }
+            const files = e.target?.files ? Array.from(e.target.files) : [];
+            if (files.length) uploadDroppedSetupFiles(files);
             e.target.value = '';
         }
 
         async function uploadDroppedSetupFiles(files) {
             const saved = [];
-            const errors = [];
-
-            for (const file of files) {
-                try {
-                    const res = await fetch('/api/drop-file', {
-                        method: 'PUT',
-                        headers: {
-                            'X-Filename': encodeURIComponent(file.name)
-                        },
-                        body: file
-                    });
-                    const data = await res.json();
-                    if (res.ok && data.ok) {
-                        saved.push(data.saved_as || file.name);
-                    } else {
-                        errors.push(data.error || file.name);
-                    }
-                } catch (err) {
-                    errors.push(file.name);
-                }
-            }
-
-            if (errors.length > 0 && saved.length === 0) {
-                showModalFeedback(errors.join(' | '), true);
-            } else if (saved.length > 0) {
-                const msg = i18n[currentUILang].saved_msg + saved.join(', ') + (errors.length ? ' | ' + errors.join(', ') : '');
-                showModalFeedback(msg, errors.length > 0);
-            }
-
-            await checkSystemHealth(false);
-            await loadAvailableLanguages();
-        }
-
-        function saveCustomTags() {
-            const tags = document.getElementById('custom-tags-input').value;
-            localStorage.setItem('preachcut_custom_tags', tags);
-        }
-
-        function loadCustomTags() {
-            const savedTags = localStorage.getItem('preachcut_custom_tags');
-            if (savedTags !== null) {
-                document.getElementById('custom-tags-input').value = savedTags;
-            } else {
-                document.getElementById('custom-tags-input').value = "Merksatz, Punkt, Gedanke";
-                saveCustomTags();
-            }
-        }
-
-        async function loadAvailableLanguages() {
-            try {
-                const res = await fetch('/api/languages');
-                const langs = await res.json();
-                const select = document.getElementById('audio-language-select');
-                select.innerHTML = '';
-                langs.forEach(l => {
-                    const opt = document.createElement('option');
-                    opt.value = l.code;
-                    opt.innerText = `${l.name} (${l.code.toUpperCase()})`;
-                    select.appendChild(opt);
+            for (const f of files) {
+                const res = await fetch('/api/drop-file', {
+                    method: 'PUT',
+                    headers: { 'X-Filename': encodeURIComponent(f.name) },
+                    body: f
                 });
-            } catch (e) {}
+                const d = await res.json();
+                if (res.ok && d.ok) saved.push(d.saved_as);
+            }
+            if (saved.length) {
+                const fb = document.getElementById('modal-feedback');
+                fb.className = 'text-xs rounded-xl p-3 border bg-emerald-950/50 border-emerald-500/40 text-emerald-200';
+                fb.innerText = 'Gespeichert unter: ' + saved.join(', ');
+                fb.classList.remove('hidden');
+            }
+            await checkSystemHealth(false);
+        }
+
+        function renderShortCandidates() {
+            const box = document.getElementById('short-candidates-list');
+            box.innerHTML = '';
+            shortCandidates.forEach((c, i) => {
+                const row = document.createElement('div');
+                row.className = 'p-3 rounded-xl bg-slate-900/90 border border-slate-800 flex flex-wrap items-center justify-between gap-3';
+                row.innerHTML = `
+                    <div class="space-y-0.5 min-w-0 flex-1">
+                        <div class="text-xs font-bold text-white">${c.label} <span class="text-slate-400 font-normal">(${c.start_sec}s – ${c.end_sec}s)</span></div>
+                        <div class="text-xs text-slate-300 truncate">${c.text}</div>
+                    </div>
+                    <div class="flex items-center gap-3 text-xs">
+                        <label class="flex items-center gap-1.5 cursor-pointer">
+                            <input type="checkbox" ${c.use_brand_overlay ? 'checked' : ''} onchange="shortCandidates[${i}].use_brand_overlay = this.checked">
+                            <span>Gemeinde-Layer</span>
+                        </label>
+                        <button onclick="selectShortCandidate(${i})" class="px-3 py-1.5 rounded-lg font-bold ${c.selected ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300'}">
+                            ${c.selected ? 'Ausgewählt' : 'Für Short wählen'}
+                        </button>
+                    </div>
+                `;
+                box.appendChild(row);
+            });
+        }
+
+        function selectShortCandidate(idx) {
+            shortCandidates.forEach((c, i) => c.selected = (i === idx));
+            renderShortCandidates();
+        }
+
+        async function splitVerseDraft() {
+            const ref = document.getElementById('split-ref-input').value.trim() || 'Bibelstelle';
+            const text = document.getElementById('split-text-input').value.trim();
+            if (!text) return;
+            const res = await fetch('/api/split-verse', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ref, text })
+            });
+            const data = await res.json();
+            if (data.ok && Array.isArray(data.parts)) {
+                data.parts.forEach((pt, idx) => {
+                    shortCandidates.push({
+                        id: `manual_${Date.now()}_${idx}`,
+                        label: pt.part_label,
+                        text: pt.text,
+                        start_sec: pt.start_sec,
+                        end_sec: pt.end_sec,
+                        use_brand_overlay: true,
+                        selected: shortCandidates.length === 0 && idx === 0
+                    });
+                });
+                renderShortCandidates();
+            }
         }
 
         async function uploadFileStream(file, name) {
@@ -688,341 +808,267 @@
 
         function handleVideoSelect(event) {
             const file = event.target.files[0];
-            if (file) {
-                uploadedVideoFile = file;
-                document.getElementById('dropzone-prompt').classList.add('hidden');
-                document.getElementById('selected-video-info').classList.remove('hidden');
-                document.getElementById('video-filename').innerText = file.name;
-
-                const titleInput = document.getElementById('yt-title-input');
-                if (!titleInput.value.trim()) {
-                    titleInput.value = file.name.replace(/\.[^/.]+$/, "");
-                }
-
-                const thumbVideo = document.getElementById('video-thumbnail');
-                thumbVideo.src = URL.createObjectURL(file);
-                thumbVideo.currentTime = 1.0;
-
-                document.getElementById('start-analysis-btn').disabled = false;
-            }
+            if (!file) return;
+            uploadedVideoFile = file;
+            document.getElementById('dropzone-prompt').classList.add('hidden');
+            document.getElementById('selected-video-info').classList.remove('hidden');
+            document.getElementById('video-filename').innerText = file.name;
+            const base = file.name.replace(/\.[^/.]+$/, "");
+            if (!document.getElementById('yt-title-input').value.trim()) document.getElementById('yt-title-input').value = base;
+            if (!document.getElementById('thumb-custom-title').value.trim()) document.getElementById('thumb-custom-title').value = base;
+            const v = document.getElementById('video-thumbnail');
+            v.src = URL.createObjectURL(file);
+            v.currentTime = 1.0;
+            document.getElementById('start-analysis-btn').disabled = false;
         }
 
         function removeVideo() {
             uploadedVideoFile = null;
             document.getElementById('video-input').value = "";
-            document.getElementById('video-thumbnail').removeAttribute('src');
             document.getElementById('dropzone-prompt').classList.remove('hidden');
             document.getElementById('selected-video-info').classList.add('hidden');
             document.getElementById('start-analysis-btn').disabled = true;
         }
 
-        function handleIntroSelect(event) {
-            const file = event.target.files[0];
-            if (file) {
-                uploadedIntroFile = file;
-                document.getElementById('intro-label').innerText = file.name;
-                document.getElementById('intro-clear-btn').classList.remove('hidden');
-            }
-        }
+        function handleIntroSelect(e) { if (e.target.files[0]) { uploadedIntroFile = e.target.files[0]; document.getElementById('intro-label').innerText = uploadedIntroFile.name; document.getElementById('intro-clear-btn').classList.remove('hidden'); } }
+        function clearIntro() { uploadedIntroFile = null; document.getElementById('intro-input').value = ""; document.getElementById('intro-label').innerText = "Intro Video (optional)"; document.getElementById('intro-clear-btn').classList.add('hidden'); }
+        function handleOutroSelect(e) { if (e.target.files[0]) { uploadedOutroFile = e.target.files[0]; document.getElementById('outro-label').innerText = uploadedOutroFile.name; document.getElementById('outro-clear-btn').classList.remove('hidden'); } }
+        function clearOutro() { uploadedOutroFile = null; document.getElementById('outro-input').value = ""; document.getElementById('outro-label').innerText = "Outro Video (optional)"; document.getElementById('outro-clear-btn').classList.add('hidden'); }
+        function handleThumbTemplateSelect(e) { if (e.target.files[0]) { uploadedThumbTemplate = e.target.files[0]; document.getElementById('thumb-template-label').innerText = uploadedThumbTemplate.name; document.getElementById('thumb-template-clear').classList.remove('hidden'); } }
+        function clearThumbTemplate() { uploadedThumbTemplate = null; document.getElementById('thumb-template-input').value = ""; document.getElementById('thumb-template-label').innerText = "PDF oder DOCX wählen (optional)"; document.getElementById('thumb-template-clear').classList.add('hidden'); }
 
-        function clearIntro() {
-            uploadedIntroFile = null;
-            document.getElementById('intro-input').value = "";
-            document.getElementById('intro-label').innerText = i18n[currentUILang].intro_optional;
-            document.getElementById('intro-clear-btn').classList.add('hidden');
-        }
-
-        function handleOutroSelect(event) {
-            const file = event.target.files[0];
-            if (file) {
-                uploadedOutroFile = file;
-                document.getElementById('outro-label').innerText = file.name;
-                document.getElementById('outro-clear-btn').classList.remove('hidden');
-            }
-        }
-
-        function clearOutro() {
-            uploadedOutroFile = null;
-            document.getElementById('outro-input').value = "";
-            document.getElementById('outro-label').innerText = i18n[currentUILang].outro_optional;
-            document.getElementById('outro-clear-btn').classList.add('hidden');
-        }
-
-        function captureCurrentFrameAsThumbnail() {
-            const video = document.getElementById('preview-video');
-            if (!video || !video.videoWidth) return;
-            const canvas = document.createElement('canvas');
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
-            canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-            canvas.toBlob(blob => {
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `Sermon_Thumbnail_${Math.round(video.currentTime)}s.jpg`;
-                a.click();
-                URL.revokeObjectURL(url);
-            }, 'image/jpeg', 0.95);
-        }
-
-        async function cancelActiveJob() {
-            isCancelled = true;
-            if (activeInterval) {
-                clearInterval(activeInterval);
-                activeInterval = null;
-            }
-            if (currentJobId) {
-                try {
-                    await fetch(`/cancel/${currentJobId}`, { method: 'POST' });
-                } catch (e) {}
-                currentJobId = null;
-            }
+        async function cancelMainJob() {
+            if (mainInterval) { clearInterval(mainInterval); mainInterval = null; }
+            if (currentMainJobId) await fetch(`/cancel/${currentMainJobId}`, { method: 'POST' }).catch(() => {});
             document.getElementById('ai-progress-section').classList.add('hidden');
-            document.getElementById('ai-progress-bar').style.width = '0%';
-            document.getElementById('ai-status-percent').innerText = '0%';
-            if (uploadedVideoFile) {
-                document.getElementById('start-analysis-btn').disabled = false;
-            }
-        }
-
-        function resetEditorOnly() {
-            cancelActiveJob();
-            document.getElementById('editor-workspace').classList.add('hidden');
-            document.getElementById('results-section').classList.add('hidden');
-            document.getElementById('yt-result-box').classList.add('hidden');
-            document.getElementById('preview-video').pause();
-            document.getElementById('preview-video').removeAttribute('src');
-            document.getElementById('verse-list').innerHTML = '';
+            if (uploadedVideoFile) document.getElementById('start-analysis-btn').disabled = false;
         }
 
         function resetAll() {
-            resetEditorOnly();
-            removeVideo();
-            clearIntro();
-            clearOutro();
-            document.getElementById('ai-prompt-input').value = '';
-            document.getElementById('yt-title-input').value = '';
-            document.getElementById('yt-desc-input').value = '';
-            document.getElementById('force-retranscribe-check').checked = false;
-            document.getElementById('face-tracking-check').checked = true;
-            document.getElementById('yt-set-thumb-check').checked = true;
+            cancelMainJob();
+            removeVideo(); clearIntro(); clearOutro(); clearThumbTemplate();
+            shortCandidates = [];
+            renderShortCandidates();
             SID = "session_" + Math.random().toString(36).substring(2, 9);
+        }
+
+        function pollJob(jid, onDone) {
+            if (mainInterval) clearInterval(mainInterval);
+            document.getElementById('ai-progress-section').classList.remove('hidden');
+            mainInterval = setInterval(async () => {
+                try {
+                    const res = await fetch(`/status/${jid}`);
+                    const data = await res.json();
+                    document.getElementById('ai-status-title').innerText = data.msg || "...";
+                    const pct = Math.round(data.pct || 0);
+                    document.getElementById('ai-progress-bar').style.width = pct + '%';
+                    document.getElementById('ai-status-percent').innerText = pct + '%';
+                    if (data.state === 'done' || data.state === 'error' || data.state === 'cancelled') {
+                        clearInterval(mainInterval); mainInterval = null;
+                        document.getElementById('ai-progress-section').classList.add('hidden');
+                        if (uploadedVideoFile) document.getElementById('start-analysis-btn').disabled = false;
+                        if (onDone) onDone(data);
+                    }
+                } catch (e) {}
+            }, 900);
         }
 
         async function startAIAnalysis() {
             if (!uploadedVideoFile) return;
-            isCancelled = false;
             document.getElementById('start-analysis-btn').disabled = true;
-            document.getElementById('editor-workspace').classList.add('hidden');
-            document.getElementById('results-section').classList.add('hidden');
-            document.getElementById('ai-progress-section').classList.remove('hidden');
-            document.getElementById('ai-status-title').innerText = i18n[currentUILang].uploading_msg;
-            document.getElementById('ai-progress-bar').style.width = '0%';
-            document.getElementById('ai-status-percent').innerText = '0%';
-
             const ext = uploadedVideoFile.name.substring(uploadedVideoFile.name.lastIndexOf('.'));
             await uploadFileStream(uploadedVideoFile, "video" + ext);
-            if (isCancelled) return;
-
-            if (uploadedIntroFile) {
-                const iExt = uploadedIntroFile.name.substring(uploadedIntroFile.name.lastIndexOf('.'));
-                await uploadFileStream(uploadedIntroFile, "intro" + iExt);
-                if (isCancelled) return;
-            }
-
-            if (uploadedOutroFile) {
-                const oExt = uploadedOutroFile.name.substring(uploadedOutroFile.name.lastIndexOf('.'));
-                await uploadFileStream(uploadedOutroFile, "outro" + oExt);
-                if (isCancelled) return;
-            }
-
-            const selectedAudioLang = document.getElementById('audio-language-select').value;
-            const promptText = document.getElementById('ai-prompt-input').value.trim();
-            const customTagsText = document.getElementById('custom-tags-input').value.trim();
-            const forceRetranscribe = document.getElementById('force-retranscribe-check').checked;
+            if (uploadedIntroFile) await uploadFileStream(uploadedIntroFile, "intro" + uploadedIntroFile.name.substring(uploadedIntroFile.name.lastIndexOf('.')));
+            if (uploadedOutroFile) await uploadFileStream(uploadedOutroFile, "outro" + uploadedOutroFile.name.substring(uploadedOutroFile.name.lastIndexOf('.')));
 
             const jid = SID + "a";
-            currentJobId = jid;
-
+            currentMainJobId = jid;
             await fetch('/analyze', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    sid: SID,
-                    jid: jid,
-                    language: selectedAudioLang,
-                    ui_lang: currentUILang,
-                    prompt: promptText,
-                    custom_tags: customTagsText,
-                    force_retranscribe: forceRetranscribe
+                    sid: SID, jid,
+                    language: document.getElementById('audio-language-select').value,
+                    prompt: document.getElementById('ai-prompt-input').value.trim(),
+                    custom_tags: document.getElementById('custom-tags-input').value.trim()
                 })
             });
-
-            if (isCancelled) return;
-
-            activeInterval = setInterval(async () => {
-                if (isCancelled) {
-                    clearInterval(activeInterval);
-                    return;
+            pollJob(jid, data => {
+                if (data.session_plan?.short_candidates) {
+                    shortCandidates = data.session_plan.short_candidates;
+                    renderShortCandidates();
                 }
-                try {
-                    const res = await fetch(`/status/${jid}`);
-                    const data = await res.json();
-                    document.getElementById('ai-status-title').innerText = data.msg || "...";
-                    const pct = Math.round(data.pct || 0);
-                    document.getElementById('ai-progress-bar').style.width = pct + '%';
-                    document.getElementById('ai-status-percent').innerText = pct + '%';
-
-                    if (data.state === 'done') {
-                        clearInterval(activeInterval);
-                        activeInterval = null;
-                        currentJobId = null;
-                        document.getElementById('start-analysis-btn').disabled = false;
-                        document.getElementById('ai-progress-section').classList.add('hidden');
-                        document.getElementById('preview-video').src = `/video/${SID}`;
-                        document.getElementById('editor-workspace').classList.remove('hidden');
-                    } else if (data.state === 'error' || data.state === 'cancelled') {
-                        clearInterval(activeInterval);
-                        activeInterval = null;
-                        currentJobId = null;
-                        document.getElementById('start-analysis-btn').disabled = false;
-                        document.getElementById('ai-progress-section').classList.add('hidden');
-                    }
-                } catch (e) {}
-            }, 1000);
+            });
         }
 
         async function renderFinalVideos() {
-            isCancelled = false;
-            document.getElementById('results-section').classList.add('hidden');
-            document.getElementById('yt-result-box').classList.add('hidden');
-            document.getElementById('ai-progress-section').classList.remove('hidden');
-            document.getElementById('ai-progress-bar').style.width = '0%';
-            document.getElementById('ai-status-percent').innerText = '0%';
-
-            const jid = SID + "r";
-            currentJobId = jid;
-
+            if (uploadedVideoFile) {
+                const ext = uploadedVideoFile.name.substring(uploadedVideoFile.name.lastIndexOf('.'));
+                await uploadFileStream(uploadedVideoFile, "video" + ext);
+            }
+            const jid = SID + "_render";
+            currentMainJobId = jid;
             await fetch('/process', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    sid: SID,
-                    jid: jid,
-                    ui_lang: currentUILang,
-                    face_tracking: document.getElementById('face-tracking-check').checked,
-                    items: []
+                    sid: SID, jid,
+                    trim_start: parseFloat(document.getElementById('trim-start-input').value || '0'),
+                    trim_end: document.getElementById('trim-end-input').value ? parseFloat(document.getElementById('trim-end-input').value) : null
                 })
             });
+            pollJob(jid, () => {
+                document.getElementById('yt-active-assets-info').innerText = `Sermon_Longversion_16x9.mp4 + ${activeThumbnailFile}`;
+            });
+        }
 
-            activeInterval = setInterval(async () => {
-                if (isCancelled) {
-                    clearInterval(activeInterval);
-                    return;
+        async function delegateTrimAndRender() {
+            await setWorkMode('mixed');
+            await renderFinalVideos();
+        }
+
+        async function runFullAgentMode() {
+            await setWorkMode('agent');
+            if (uploadedVideoFile) {
+                const ext = uploadedVideoFile.name.substring(uploadedVideoFile.name.lastIndexOf('.'));
+                await uploadFileStream(uploadedVideoFile, "video" + ext);
+            }
+            const jid = SID + "_agent";
+            currentMainJobId = jid;
+            await fetch('/agent-run', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    sid: SID, jid,
+                    prompt: document.getElementById('yt-desc-prompt').value.trim() || document.getElementById('ai-prompt-input').value.trim(),
+                    custom_addition: document.getElementById('yt-custom-addition').value.trim()
+                })
+            });
+            pollJob(jid, data => {
+                const plan = data.session_plan;
+                if (plan?.short_candidates) {
+                    shortCandidates = plan.short_candidates;
+                    renderShortCandidates();
                 }
-                try {
-                    const res = await fetch(`/status/${jid}`);
-                    const data = await res.json();
-                    document.getElementById('ai-status-title').innerText = data.msg || "...";
-                    const pct = Math.round(data.pct || 0);
-                    document.getElementById('ai-progress-bar').style.width = pct + '%';
-                    document.getElementById('ai-status-percent').innerText = pct + '%';
+                if (plan?.youtube) {
+                    if (plan.youtube.title) document.getElementById('yt-title-input').value = plan.youtube.title;
+                    if (plan.youtube.description) document.getElementById('yt-desc-input').value = plan.youtube.description;
+                }
+                const thumbUrl = `/output/${activeThumbnailFile}?inline=1&t=${Date.now()}`;
+                const img = document.getElementById('thumb-studio-preview');
+                img.src = thumbUrl; img.classList.remove('hidden');
+                document.getElementById('thumb-studio-empty').classList.add('hidden');
+                document.getElementById('thumb-studio-download').classList.remove('hidden');
+                if (window.Notification && Notification.permission === 'granted') {
+                    new Notification('PreachCut Agent fertig', { body: 'Videos, Thumbnail und YouTube-Texte sind bereit.' });
+                }
+            });
+        }
 
-                    if (data.state === 'done') {
-                        clearInterval(activeInterval);
-                        activeInterval = null;
-                        currentJobId = null;
-                        document.getElementById('ai-progress-section').classList.add('hidden');
+        async function generateCustomThumbnail() {
+            if (!uploadedVideoFile) return alert("Bitte zuerst ein Video auswählen.");
+            const ext = uploadedVideoFile.name.substring(uploadedVideoFile.name.lastIndexOf('.'));
+            await uploadFileStream(uploadedVideoFile, "video" + ext);
+            let templateServerName = null;
+            if (uploadedThumbTemplate) {
+                const tExt = uploadedThumbTemplate.name.substring(uploadedThumbTemplate.name.lastIndexOf('.')).toLowerCase();
+                templateServerName = "thumb_template" + tExt;
+                await uploadFileStream(uploadedThumbTemplate, templateServerName);
+            }
+            const jid = SID + "_thumb";
+            currentMainJobId = jid;
+            await fetch('/thumbnail-generate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    sid: SID, jid,
+                    thumb_title: document.getElementById('thumb-custom-title').value.trim(),
+                    template_file: templateServerName
+                })
+            });
+            pollJob(jid, data => {
+                const fname = data.thumbnail || "Sermon_Thumbnail_Custom.jpg";
+                activeThumbnailFile = fname;
+                const url = `/output/${fname}?inline=1&t=${Date.now()}`;
+                const img = document.getElementById('thumb-studio-preview');
+                img.src = url; img.classList.remove('hidden');
+                document.getElementById('thumb-studio-empty').classList.add('hidden');
+                const dl = document.getElementById('thumb-studio-download');
+                dl.href = `/output/${fname}`; dl.classList.remove('hidden');
+                document.getElementById('yt-active-assets-info').innerText = `Sermon_Longversion_16x9.mp4 + ${activeThumbnailFile}`;
+            });
+        }
 
-                        if (data.thumbnail) {
-                            const thumbUrl = `/output/${data.thumbnail}?inline=1&t=${Date.now()}`;
-                            document.getElementById('best-thumbnail-preview').src = thumbUrl;
-                            document.getElementById('thumbnail-result-card').classList.remove('hidden');
-                        } else {
-                            document.getElementById('thumbnail-result-card').classList.add('hidden');
-                        }
-                        document.getElementById('results-section').classList.remove('hidden');
-                    } else if (data.state === 'error' || data.state === 'cancelled') {
-                        clearInterval(activeInterval);
-                        activeInterval = null;
-                        currentJobId = null;
-                        document.getElementById('ai-progress-section').classList.add('hidden');
-                    }
-                } catch (e) {}
-            }, 1000);
+        async function requestYouTubeSuggestions() {
+            const res = await fetch('/api/youtube-assist', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    title: document.getElementById('yt-title-input').value.trim(),
+                    prompt: document.getElementById('yt-desc-prompt').value.trim(),
+                    custom_addition: document.getElementById('yt-custom-addition').value.trim()
+                })
+            });
+            const data = await res.json();
+            if (data.ok) {
+                const box = document.getElementById('yt-title-suggestions');
+                box.innerHTML = '';
+                (data.title_suggestions || []).forEach(s => {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.className = 'px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-indigo-600 text-xs text-slate-200';
+                    b.innerText = s;
+                    b.onclick = () => document.getElementById('yt-title-input').value = s.slice(0, 100);
+                    box.appendChild(b);
+                });
+                if (data.description) document.getElementById('yt-desc-input').value = data.description;
+            }
         }
 
         async function uploadToYouTube() {
-            isCancelled = false;
-            document.getElementById('yt-result-box').classList.add('hidden');
-            document.getElementById('ai-progress-section').classList.remove('hidden');
-            document.getElementById('ai-progress-bar').style.width = '5%';
-            document.getElementById('ai-status-percent').innerText = '5%';
-
             const jid = SID + "_yt";
-            currentJobId = jid;
-
+            currentMainJobId = jid;
             await fetch('/youtube-upload', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    sid: SID,
-                    jid: jid,
-                    ui_lang: currentUILang,
+                    sid: SID, jid,
                     file: "Sermon_Longversion_16x9.mp4",
+                    thumbnail_file: activeThumbnailFile,
                     title: document.getElementById('yt-title-input').value.trim() || "Predigt",
                     description: document.getElementById('yt-desc-input').value.trim(),
                     privacy_status: document.getElementById('yt-privacy-select').value,
-                    set_thumbnail: document.getElementById('yt-set-thumb-check').checked
+                    set_thumbnail: true
                 })
             });
-
-            activeInterval = setInterval(async () => {
-                if (isCancelled) {
-                    clearInterval(activeInterval);
-                    return;
+            pollJob(jid, data => {
+                if (data.youtube_url) {
+                    document.getElementById('yt-result-text').innerText = "Hochgeladen: " + data.youtube_url;
+                    document.getElementById('yt-watch-link').href = data.youtube_url;
+                    document.getElementById('yt-result-box').classList.remove('hidden');
                 }
-                try {
-                    const res = await fetch(`/status/${jid}`);
-                    const data = await res.json();
-                    document.getElementById('ai-status-title').innerText = data.msg || "...";
-                    const pct = Math.round(data.pct || 0);
-                    document.getElementById('ai-progress-bar').style.width = pct + '%';
-                    document.getElementById('ai-status-percent').innerText = pct + '%';
-
-                    if (data.state === 'done') {
-                        clearInterval(activeInterval);
-                        activeInterval = null;
-                        currentJobId = null;
-                        document.getElementById('ai-progress-section').classList.add('hidden');
-
-                        const box = document.getElementById('yt-result-box');
-                        const txt = document.getElementById('yt-result-text');
-                        const link = document.getElementById('yt-watch-link');
-                        txt.innerText = i18n[currentUILang].yt_success_prefix + (data.youtube_url || '') + (data.thumbnail_set ? i18n[currentUILang].yt_thumb_ok : '');
-                        if (data.youtube_url) {
-                            link.href = data.youtube_url;
-                            link.classList.remove('hidden');
-                        } else {
-                            link.classList.add('hidden');
-                        }
-                        box.classList.remove('hidden');
-                    } else if (data.state === 'error' || data.state === 'cancelled') {
-                        clearInterval(activeInterval);
-                        activeInterval = null;
-                        currentJobId = null;
-                        document.getElementById('ai-progress-section').classList.add('hidden');
-                        if (data.state === 'error' && data.msg) {
-                            alert(data.msg);
-                        }
-                    }
-                } catch (e) {}
-            }, 1000);
+            });
         }
 
-        setUILanguage(currentUILang);
-        loadCustomTags();
-        loadAvailableLanguages();
+        async function loadLanguages() {
+            try {
+                const res = await fetch('/api/languages');
+                const langs = await res.json();
+                const sel = document.getElementById('audio-language-select');
+                sel.innerHTML = '';
+                langs.forEach(l => {
+                    const o = document.createElement('option');
+                    o.value = l.code; o.innerText = `${l.name} (${l.code.toUpperCase()})`;
+                    sel.appendChild(o);
+                });
+            } catch (e) {}
+        }
+
+        if (window.Notification && Notification.permission === 'default') {
+            Notification.requestPermission().catch(() => {});
+        }
+        loadLanguages();
+        loadSettingsAndBrand();
         checkSystemHealth(true);
     </script>
 </body>
