@@ -20,3 +20,7 @@ output/
 # Betriebssystem-Dateien
 .DS_Store
 Thumbs.db
+
+# Lokale Standard-Konfigurationen (optional ignorieren)
+config/settings.json
+brand/brand.json
