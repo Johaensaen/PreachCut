@@ -28,10 +28,10 @@
             </div>
 
             <!-- Segmented Button für Arbeitsmodus -->
-            <div class="hidden md:flex bg-slate-900 p-1 rounded-xl border border-slate-800 text-xs">
+            <div class="flex bg-slate-900 p-1 rounded-xl border border-slate-800 text-xs">
                 <button id="mode-btn-manual" onclick="setWorkMode('manual')" class="px-3 py-1 rounded-lg font-semibold text-slate-400 hover:text-white transition">Manuell</button>
-                <button id="mode-btn-mixed" onclick="setWorkMode('mixed')" class="px-3 py-1 rounded-lg font-semibold bg-indigo-600 text-white transition">Gemischt</button>
-                <button id="mode-btn-agent" onclick="setWorkMode('agent')" class="px-3 py-1 rounded-lg font-semibold text-slate-400 hover:text-white transition">Agent</button>
+                <button id="mode-btn-mixed" onclick="setWorkMode('mixed')" class="px-3 py-1 rounded-lg font-semibold text-slate-400 hover:text-white transition">Gemischt</button>
+                <button id="mode-btn-agent" onclick="setWorkMode('agent')" class="px-3 py-1 rounded-lg font-semibold bg-indigo-600 text-white transition">Agent</button>
             </div>
 
             <div class="flex items-center gap-2">
@@ -51,7 +51,7 @@
         </div>
     </header>
 
-    <!-- Mehrstufiges Erststart-Popover / Modal (1: Willkommen & Modus, 2: Gemeinde & Design, 3: Fehlende Dateien) -->
+    <!-- Mehrstufiges Erststart-Popover / Modal -->
     <div id="onboarding-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
         <div class="glass-panel border border-slate-700 rounded-2xl max-w-2xl w-full p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div class="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
@@ -66,7 +66,7 @@
                 </button>
             </div>
 
-            <!-- Step 1: Welcome & Work Mode -->
+            <!-- Step 1 -->
             <div id="onboarding-step-1" class="space-y-4">
                 <p class="text-xs text-slate-300 leading-relaxed">
                     PreachCut schneidet Predigtvideos lokal, erkennt Bibelstellen und Tags, erzeugt Thumbnails und 9:16-Shorts (inkl. Vers-Split wie 19a/19b und Gemeinde-Layer bei eingebrannten Folien) und unterstützt den direkten YouTube-Upload.
@@ -75,14 +75,14 @@
                     <p class="text-xs font-bold uppercase text-slate-400">Arbeitsmodus wählen</p>
                     <label class="block p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 cursor-pointer">
                         <div class="flex items-center gap-2.5">
-                            <input type="radio" name="modal_mode" value="agent" class="text-indigo-600">
+                            <input type="radio" name="modal_mode" value="agent" checked class="text-indigo-600">
                             <span class="text-xs font-bold text-white">Vollständiger Agenten-Modus</span>
                         </div>
-                        <p class="text-xs text-slate-400 mt-1 pl-6">Passt Schnitt, Vers-Splits, Shorts, Thumbnails und Texte eigenständig an und benachrichtigt dich per E-Mail, sobald alles fertig ist.</p>
+                        <p class="text-xs text-slate-400 mt-1 pl-6">Du lädst das Video hoch – der Agent erledigt den Rest automatisch und fragt danach nur, ob du zufrieden bist oder manuell anpassen willst.</p>
                     </label>
                     <label class="block p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 cursor-pointer">
                         <div class="flex items-center gap-2.5">
-                            <input type="radio" name="modal_mode" value="mixed" checked class="text-indigo-600">
+                            <input type="radio" name="modal_mode" value="mixed" class="text-indigo-600">
                             <span class="text-xs font-bold text-white">Gemischter Modus</span>
                         </div>
                         <p class="text-xs text-slate-400 mt-1 pl-6">Du behältst die Kontrolle und kannst einzelne Aufgaben gezielt an einen Agenten delegieren.</p>
@@ -97,7 +97,7 @@
                 </div>
             </div>
 
-            <!-- Step 2: Brand & Church Design -->
+            <!-- Step 2 -->
             <div id="onboarding-step-2" class="hidden space-y-4">
                 <p class="text-xs text-slate-400">Einmalig gepflegt und lokal unter <code class="text-slate-200">brand/brand.json</code> gespeichert. Links können Farben/Namen vorschlagen.</p>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -129,7 +129,7 @@
                 </div>
             </div>
 
-            <!-- Step 3: Missing Files & Drag-and-Drop -->
+            <!-- Step 3 -->
             <div id="onboarding-step-3" class="hidden space-y-4">
                 <div id="missing-files-list" class="space-y-3"></div>
                 <div id="modal-dropzone"
@@ -158,11 +158,11 @@
         </div>
     </div>
 
-    <!-- Einstellungs-Panel (Modus, Gemeinde-Design, E-Mail-Benachrichtigung) -->
+    <!-- Einstellungs-Panel -->
     <section id="settings-panel" class="hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 w-full">
         <div class="glass-panel rounded-2xl p-6 border border-indigo-500/30 space-y-5">
             <div class="flex items-center justify-between">
-                <h2 class="text-lg font-bold text-white"><i class="fa-solid fa-sliders text-indigo-400 mr-2"></i>Einstellungen (Modus, Gemeindedesign & E-Mail)</h2>
+                <h2 class="text-lg font-bold text-white"><i class="fa-solid fa-sliders text-indigo-400 mr-2"></i>Einstellungen (Gemeindedesign & E-Mail)</h2>
                 <button onclick="document.getElementById('settings-panel').classList.add('hidden')" class="text-xs text-slate-400 hover:text-white">Schließen</button>
             </div>
 
@@ -227,23 +227,16 @@
 
     <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 w-full space-y-8">
 
-        <!-- Section 1: Upload & Agent Delegation -->
+        <!-- 1. Video-Upload -->
         <section class="glass-panel rounded-2xl p-6 shadow-xl space-y-6">
-            <div class="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                    <h2 class="text-xl font-bold text-white flex items-center gap-2">
-                        <i class="fa-solid fa-cloud-arrow-up text-indigo-400"></i>
-                        <span>1. Video & Arbeitsablauf</span>
-                    </h2>
-                    <p class="text-sm text-slate-400">Lade das Video hoch – im Agenten-Modus läuft alles automatisiert bis zur Benachrichtigung, im gemischten Modus kannst du Aufgaben delegieren.</p>
-                </div>
-
-                <div class="flex flex-wrap gap-2">
-                    <button id="delegate-all-agent-btn" onclick="runFullAgentMode()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition flex items-center gap-2">
-                        <i class="fa-solid fa-robot"></i>
-                        <span>Alles an Agenten übergeben</span>
-                    </button>
-                </div>
+            <div>
+                <h2 class="text-xl font-bold text-white flex items-center gap-2">
+                    <i class="fa-solid fa-cloud-arrow-up text-indigo-400"></i>
+                    <span>1. Video hochladen</span>
+                </h2>
+                <p id="upload-mode-hint" class="text-sm text-slate-400">
+                    Im Agent-Modus übernimmt der Agent nach dem Upload alles automatisch und fragt danach nur, ob du zufrieden bist oder manuell anpassen willst.
+                </p>
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -266,7 +259,7 @@
                         </div>
                     </div>
 
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div id="intro-outro-row" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div onclick="document.getElementById('intro-input').click()" class="border border-dashed border-slate-700 rounded-xl p-3 bg-slate-900/30 cursor-pointer flex items-center justify-between gap-3">
                             <input type="file" id="intro-input" accept="video/*" class="hidden" onchange="handleIntroSelect(event)">
                             <span id="intro-label" class="text-xs text-slate-300 truncate">Intro Video (optional)</span>
@@ -281,7 +274,7 @@
                 </div>
 
                 <div class="space-y-3 flex flex-col justify-between">
-                    <div class="space-y-3">
+                    <div id="analysis-options-box" class="space-y-3">
                         <div>
                             <label class="block text-xs font-bold uppercase text-slate-300 mb-1">Erkennungssprache</label>
                             <select id="audio-language-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-slate-200 font-semibold"></select>
@@ -296,14 +289,14 @@
                         </div>
                     </div>
 
-                    <button id="start-analysis-btn" onclick="startAIAnalysis()" disabled class="w-full py-3 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-600 text-white font-semibold rounded-xl transition">
+                    <button id="start-analysis-btn" onclick="handlePrimaryAction()" disabled class="w-full py-3 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-600 text-white font-semibold rounded-xl transition">
                         Analyse starten
                     </button>
                 </div>
             </div>
         </section>
 
-        <!-- Progress Bar -->
+        <!-- Fortschritt -->
         <section id="ai-progress-section" class="hidden glass-panel rounded-2xl p-6 shadow-xl border border-indigo-500/30 space-y-4">
             <div class="flex items-center justify-between gap-4">
                 <h3 id="ai-status-title" class="font-semibold text-slate-200">Arbeite...</h3>
@@ -317,52 +310,107 @@
             </div>
         </section>
 
-        <!-- Section 2: Trim, Slide Check, Verse Splits (19a/19b) & Short Selection -->
-        <section id="editor-workspace" class="glass-panel rounded-2xl p-6 shadow-xl space-y-6">
-            <div class="flex flex-wrap items-center justify-between gap-3">
+        <!-- Kompakte Ergebnis-Abfrage nach dem Agent-Lauf -->
+        <section id="agent-result-card" class="hidden glass-panel rounded-2xl p-6 shadow-xl border border-emerald-500/30 space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-4">
                 <div>
-                    <h2 class="text-xl font-bold text-white">2. Schnitt, Folien-Check, Vers-Splits & 9:16-Shorts</h2>
-                    <p class="text-xs text-slate-400">Lange Verse werden automatisch aufgeteilt (z. B. Lukas 10, 19a / 19b); bei bereits vorhandenen Folien im Video kann ein Gemeinde-Layer genutzt werden.</p>
+                    <h2 class="text-xl font-bold text-white flex items-center gap-2">
+                        <i class="fa-solid fa-robot text-emerald-400"></i>
+                        <span>Agent ist fertig – passt das Ergebnis so?</span>
+                    </h2>
+                    <p id="agent-summary-text" class="text-xs text-slate-300 mt-1"></p>
                 </div>
-                <div class="flex flex-wrap gap-2">
-                    <button onclick="delegateTrimAndRender()" class="px-3.5 py-2 bg-indigo-600/80 hover:bg-indigo-600 text-white text-xs font-bold rounded-xl">
-                        Schnitt & Rendern an Agenten
+                <div class="flex flex-wrap gap-2.5">
+                    <button onclick="acceptAgentResult()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl flex items-center gap-2">
+                        <i class="fa-solid fa-check"></i>
+                        <span>Passt so</span>
                     </button>
-                    <button onclick="renderFinalVideos()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">
-                        Videos rendern
+                    <button onclick="switchToManualEditing()" class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-xs font-bold rounded-xl flex items-center gap-2">
+                        <i class="fa-solid fa-sliders"></i>
+                        <span>Manuell anpassen</span>
                     </button>
                 </div>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                    <label class="block text-xs font-bold text-slate-400 mb-1">Startzeit (Sekunden – Anfang wegschneiden)</label>
-                    <input type="number" id="trim-start-input" step="0.5" value="0" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
+                <div class="md:col-span-2 space-y-2">
+                    <div class="text-xs text-slate-400">Vorgeschlagener Titel</div>
+                    <div id="agent-preview-title" class="text-sm font-bold text-white bg-slate-900/80 border border-slate-800 rounded-xl p-3"></div>
+                    <div class="text-xs text-slate-400">Vorgeschlagene Beschreibung</div>
+                    <div id="agent-preview-desc" class="text-xs text-slate-300 bg-slate-900/80 border border-slate-800 rounded-xl p-3 whitespace-pre-line"></div>
                 </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-400 mb-1">Endzeit (Sekunden – leer = bis Ende)</label>
-                    <input type="number" id="trim-end-input" step="0.5" placeholder="z.B. 2400" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
-                </div>
-            </div>
-
-            <!-- Schnell-Splitter für Bibelvers-Textblöcke -->
-            <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-3">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <span class="text-xs font-bold uppercase text-sky-300">Bibelvers-Textblock automatisch aufteilen (z. B. 19a / 19b)</span>
-                    <button onclick="splitVerseDraft()" class="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-lg">Vers teilen & als Short-Kandidat anlegen</button>
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <input type="text" id="split-ref-input" placeholder="Versstelle (z.B. Lukas 10, 19)" class="bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
-                    <input type="text" id="split-text-input" placeholder="Bibelvers-Textblock einfügen..." class="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
+                <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex flex-col items-center justify-center">
+                    <img id="agent-preview-thumb" src="" alt="Agent Thumbnail" class="hidden w-full h-36 object-cover rounded-lg border border-slate-700">
+                    <span id="agent-preview-no-thumb" class="text-xs text-slate-500">Vorschau wird geladen...</span>
                 </div>
             </div>
 
-            <div id="short-candidates-list" class="space-y-2.5"></div>
+            <!-- Schlanke Upload-Aktion direkt nach "Passt so" -->
+            <div id="agent-quick-upload-bar" class="hidden pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-4">
+                <div class="flex items-center gap-3">
+                    <span class="text-xs font-bold text-slate-300">Direkt auf YouTube veröffentlichen:</span>
+                    <select id="agent-yt-privacy" class="bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200 font-semibold">
+                        <option value="unlisted">Nicht gelistet</option>
+                        <option value="private">Privat</option>
+                        <option value="public">Öffentlich</option>
+                    </select>
+                </div>
+                <div class="flex items-center gap-2.5">
+                    <button onclick="switchToManualEditing()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 rounded-xl">
+                        Doch manuell anpassen
+                    </button>
+                    <button onclick="uploadFromAgentQuick()" class="px-5 py-2.5 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-xl flex items-center gap-2">
+                        <i class="fa-brands fa-youtube"></i>
+                        <span>Auf YouTube hochladen</span>
+                    </button>
+                </div>
+            </div>
         </section>
 
-        <!-- Section 3: Parallel Thumbnail Studio (PDF & DOCX) -->
-        <section id="thumbnail-studio-section" class="glass-panel rounded-2xl p-6 shadow-xl border border-sky-500/20 space-y-5">
-            <div class="flex flex-wrap items-center justify-between gap-2">
+        <!-- Normales UI (im Agent-Modus erst nach "Manuell anpassen" sichtbar) -->
+        <div id="normal-editor-ui" class="space-y-8">
+            <section id="editor-workspace" class="glass-panel rounded-2xl p-6 shadow-xl space-y-6">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 class="text-xl font-bold text-white">2. Schnitt, Folien-Check, Vers-Splits & 9:16-Shorts</h2>
+                        <p class="text-xs text-slate-400">Lange Verse werden automatisch aufgeteilt (z. B. Lukas 10, 19a / 19b); bei bereits vorhandenen Folien im Video kann ein Gemeinde-Layer genutzt werden.</p>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button id="delegate-trim-btn" onclick="delegateTrimAndRender()" class="px-3.5 py-2 bg-indigo-600/80 hover:bg-indigo-600 text-white text-xs font-bold rounded-xl">
+                            Schnitt & Rendern an Agenten
+                        </button>
+                        <button onclick="renderFinalVideos()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">
+                            Videos rendern
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 mb-1">Startzeit (Sekunden – Anfang wegschneiden)</label>
+                        <input type="number" id="trim-start-input" step="0.5" value="0" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 mb-1">Endzeit (Sekunden – leer = bis Ende)</label>
+                        <input type="number" id="trim-end-input" step="0.5" placeholder="z.B. 2400" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
+                    </div>
+                </div>
+
+                <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-xs font-bold uppercase text-sky-300">Bibelvers-Textblock automatisch aufteilen (z. B. 19a / 19b)</span>
+                        <button onclick="splitVerseDraft()" class="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-lg">Vers teilen & als Short-Kandidat anlegen</button>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <input type="text" id="split-ref-input" placeholder="Versstelle (z.B. Lukas 10, 19)" class="bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
+                        <input type="text" id="split-text-input" placeholder="Bibelvers-Textblock einfügen..." class="sm:col-span-2 bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
+                    </div>
+                </div>
+
+                <div id="short-candidates-list" class="space-y-2.5"></div>
+            </section>
+
+            <section id="thumbnail-studio-section" class="glass-panel rounded-2xl p-6 shadow-xl border border-sky-500/20 space-y-5">
                 <div>
                     <h2 class="text-xl font-bold text-white flex items-center gap-2">
                         <i class="fa-solid fa-wand-magic-sparkles text-sky-400"></i>
@@ -370,102 +418,101 @@
                     </h2>
                     <p class="text-xs text-slate-400">Läuft unabhängig vom Rendern. Download ist optional.</p>
                 </div>
-            </div>
 
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                <div class="lg:col-span-2 space-y-4">
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                            <label class="block text-xs font-bold text-slate-400 mb-1">Thumbnail-Titel</label>
-                            <input type="text" id="thumb-custom-title" placeholder="Neuen Titel für das Thumbnail eingeben..." class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-xs text-slate-200">
-                        </div>
-                        <div>
-                            <label class="block text-xs font-bold text-slate-400 mb-1">Vorlage (.pdf oder .docx)</label>
-                            <div onclick="document.getElementById('thumb-template-input').click()" class="border border-dashed border-slate-700 hover:border-sky-400 rounded-xl p-2.5 bg-slate-950 cursor-pointer flex items-center justify-between">
-                                <input type="file" id="thumb-template-input" accept=".pdf,.docx" class="hidden" onchange="handleThumbTemplateSelect(event)">
-                                <span id="thumb-template-label" class="text-xs text-slate-300 truncate">PDF oder DOCX wählen (optional)</span>
-                                <button id="thumb-template-clear" onclick="event.stopPropagation(); clearThumbTemplate();" class="hidden text-slate-400 hover:text-red-400"><i class="fa-solid fa-xmark"></i></button>
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div class="lg:col-span-2 space-y-4">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-400 mb-1">Thumbnail-Titel</label>
+                                <input type="text" id="thumb-custom-title" placeholder="Neuen Titel für das Thumbnail eingeben..." class="w-full bg-slate-950 border border-slate-700 rounded-xl p-2.5 text-xs text-slate-200">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-400 mb-1">Vorlage (.pdf oder .docx)</label>
+                                <div onclick="document.getElementById('thumb-template-input').click()" class="border border-dashed border-slate-700 hover:border-sky-400 rounded-xl p-2.5 bg-slate-950 cursor-pointer flex items-center justify-between">
+                                    <input type="file" id="thumb-template-input" accept=".pdf,.docx" class="hidden" onchange="handleThumbTemplateSelect(event)">
+                                    <span id="thumb-template-label" class="text-xs text-slate-300 truncate">PDF oder DOCX wählen (optional)</span>
+                                    <button id="thumb-template-clear" onclick="event.stopPropagation(); clearThumbTemplate();" class="hidden text-slate-400 hover:text-red-400"><i class="fa-solid fa-xmark"></i></button>
+                                </div>
                             </div>
                         </div>
+
+                        <div class="flex flex-wrap items-center gap-3">
+                            <button onclick="generateCustomThumbnail()" class="px-5 py-2.5 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-xl">Thumbnail erzeugen</button>
+                            <a id="thumb-studio-download" href="/output/Sermon_Thumbnail_Custom.jpg" download="Sermon_Thumbnail_Custom.jpg" class="hidden px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-xs font-bold rounded-xl">Optional herunterladen (.jpg)</a>
+                        </div>
                     </div>
 
-                    <div class="flex flex-wrap items-center gap-3">
-                        <button onclick="generateCustomThumbnail()" class="px-5 py-2.5 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-xl">Thumbnail erzeugen</button>
-                        <a id="thumb-studio-download" href="/output/Sermon_Thumbnail_Custom.jpg" download="Sermon_Thumbnail_Custom.jpg" class="hidden px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-xs font-bold rounded-xl">Optional herunterladen (.jpg)</a>
+                    <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex flex-col justify-center items-center min-h-[170px]">
+                        <img id="thumb-studio-preview" src="" alt="Thumbnail Preview" class="hidden w-full h-36 object-cover rounded-lg border border-slate-700">
+                        <p id="thumb-studio-empty" class="text-xs text-slate-500 text-center">Noch kein Thumbnail erzeugt. Kein Download nötig.</p>
+                    </div>
+                </div>
+            </section>
+
+            <section id="youtube-section" class="glass-panel rounded-2xl p-6 shadow-xl border border-red-500/20 space-y-5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h2 class="text-xl font-bold text-white flex items-center gap-2">
+                        <i class="fa-brands fa-youtube text-red-500 text-2xl"></i>
+                        <span>4. Review & YouTube-Veröffentlichung</span>
+                    </h2>
+                    <span id="yt-active-assets-info" class="text-xs text-slate-400"></span>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <a href="/output/Sermon_Longversion_16x9.mp4" download="Sermon_Longversion_16x9.mp4" class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-indigo-500 text-xs font-semibold text-indigo-300 flex items-center justify-between">
+                        <span>Langversion (16:9)</span>
+                        <i class="fa-solid fa-download"></i>
+                    </a>
+                    <a href="/output/Sermon_Highlight_Short_9x16.mp4" download="Sermon_Highlight_Short_9x16.mp4" class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-purple-500 text-xs font-semibold text-purple-300 flex items-center justify-between">
+                        <span>Short (9:16)</span>
+                        <i class="fa-solid fa-download"></i>
+                    </a>
+                    <button onclick="requestYouTubeSuggestions()" class="p-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-sky-300 flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-sparkles"></i>
+                        <span>Titel & Beschreibung vorschlagen</span>
+                    </button>
+                </div>
+
+                <div class="space-y-2">
+                    <label class="block text-xs font-bold text-slate-400">Titel</label>
+                    <input type="text" id="yt-title-input" maxlength="100" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
+                    <div id="yt-title-suggestions" class="flex flex-wrap gap-2"></div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 mb-1">Prompt für Beschreibung</label>
+                        <textarea id="yt-desc-prompt" rows="2" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200"></textarea>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 mb-1">Eigene Ergänzungen</label>
+                        <textarea id="yt-custom-addition" rows="2" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200"></textarea>
                     </div>
                 </div>
 
-                <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex flex-col justify-center items-center min-h-[170px]">
-                    <img id="thumb-studio-preview" src="" alt="Thumbnail Preview" class="hidden w-full h-36 object-cover rounded-lg border border-slate-700">
-                    <p id="thumb-studio-empty" class="text-xs text-slate-500 text-center">Noch kein Thumbnail erzeugt. Kein Download nötig.</p>
-                </div>
-            </div>
-        </section>
-
-        <!-- Section 4: Review & YouTube -->
-        <section id="youtube-section" class="glass-panel rounded-2xl p-6 shadow-xl border border-red-500/20 space-y-5">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <h2 class="text-xl font-bold text-white flex items-center gap-2">
-                    <i class="fa-brands fa-youtube text-red-500 text-2xl"></i>
-                    <span>4. Review & YouTube-Veröffentlichung</span>
-                </h2>
-                <span id="yt-active-assets-info" class="text-xs text-slate-400"></span>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <a href="/output/Sermon_Longversion_16x9.mp4" download="Sermon_Longversion_16x9.mp4" class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-indigo-500 text-xs font-semibold text-indigo-300 flex items-center justify-between">
-                    <span>Langversion (16:9)</span>
-                    <i class="fa-solid fa-download"></i>
-                </a>
-                <a href="/output/Sermon_Highlight_Short_9x16.mp4" download="Sermon_Highlight_Short_9x16.mp4" class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-purple-500 text-xs font-semibold text-purple-300 flex items-center justify-between">
-                    <span>Short (9:16)</span>
-                    <i class="fa-solid fa-download"></i>
-                </a>
-                <button onclick="requestYouTubeSuggestions()" class="p-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-sky-300 flex items-center justify-center gap-2">
-                    <i class="fa-solid fa-sparkles"></i>
-                    <span>Titel & Beschreibung vorschlagen</span>
-                </button>
-            </div>
-
-            <div class="space-y-2">
-                <label class="block text-xs font-bold text-slate-400">Titel</label>
-                <input type="text" id="yt-title-input" maxlength="100" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200">
-                <div id="yt-title-suggestions" class="flex flex-wrap gap-2"></div>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                    <label class="block text-xs font-bold text-slate-400 mb-1">Prompt für Beschreibung</label>
-                    <textarea id="yt-desc-prompt" rows="2" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200"></textarea>
+                    <label class="block text-xs font-bold text-slate-400 mb-1">Beschreibung</label>
+                    <textarea id="yt-desc-input" rows="4" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200"></textarea>
                 </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-400 mb-1">Eigene Ergänzungen</label>
-                    <textarea id="yt-custom-addition" rows="2" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200"></textarea>
+
+                <div class="flex flex-wrap items-center justify-between gap-4">
+                    <select id="yt-privacy-select" class="bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200 font-semibold">
+                        <option value="unlisted">Nicht gelistet</option>
+                        <option value="private">Privat</option>
+                        <option value="public">Öffentlich</option>
+                    </select>
+                    <button onclick="uploadToYouTube()" class="px-5 py-2.5 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-lg flex items-center gap-2">
+                        <i class="fa-brands fa-youtube"></i>
+                        <span>Auf YouTube hochladen</span>
+                    </button>
                 </div>
-            </div>
 
-            <div>
-                <label class="block text-xs font-bold text-slate-400 mb-1">Beschreibung</label>
-                <textarea id="yt-desc-input" rows="4" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200"></textarea>
-            </div>
-
-            <div class="flex flex-wrap items-center justify-between gap-4">
-                <select id="yt-privacy-select" class="bg-slate-950 border border-slate-700 rounded-lg p-2.5 text-xs text-slate-200 font-semibold">
-                    <option value="unlisted">Nicht gelistet</option>
-                    <option value="private">Privat</option>
-                    <option value="public">Öffentlich</option>
-                </select>
-                <button onclick="uploadToYouTube()" class="px-5 py-2.5 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-lg flex items-center gap-2">
-                    <i class="fa-brands fa-youtube"></i>
-                    <span>Auf YouTube hochladen</span>
-                </button>
-            </div>
-
-            <div id="yt-result-box" class="hidden p-3.5 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-200 flex items-center justify-between">
-                <span id="yt-result-text"></span>
-                <a id="yt-watch-link" href="#" target="_blank" rel="noopener noreferrer" class="font-bold underline text-emerald-300">YouTube</a>
-            </div>
-        </section>
+                <div id="yt-result-box" class="hidden p-3.5 rounded-lg bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-200 flex items-center justify-between">
+                    <span id="yt-result-text"></span>
+                    <a id="yt-watch-link" href="#" target="_blank" rel="noopener noreferrer" class="font-bold underline text-emerald-300">YouTube</a>
+                </div>
+            </section>
+        </div>
 
     </main>
 
@@ -473,12 +520,13 @@
         let SID = "session_" + Math.random().toString(36).substring(2, 9);
         let uploadedVideoFile = null, uploadedIntroFile = null, uploadedOutroFile = null, uploadedThumbTemplate = null;
         let activeThumbnailFile = "Sermon_Thumbnail_Custom.jpg";
-        let currentWorkMode = "mixed";
+        let currentWorkMode = "agent";
+        let manualExpandedInAgentMode = false;
         let onboardingStep = 1;
         let mainInterval = null, currentMainJobId = null;
         let shortCandidates = [];
 
-        function renderWorkModeButtons() {
+        function applyModeLayout() {
             ['manual', 'mixed', 'agent'].forEach(m => {
                 const btn = document.getElementById(`mode-btn-${m}`);
                 if (!btn) return;
@@ -489,11 +537,35 @@
             document.querySelectorAll('input[name="modal_mode"]').forEach(r => {
                 r.checked = (r.value === currentWorkMode);
             });
+
+            const startBtn = document.getElementById('start-analysis-btn');
+            const normalUI = document.getElementById('normal-editor-ui');
+            const delegateTrimBtn = document.getElementById('delegate-trim-btn');
+            const hintEl = document.getElementById('upload-mode-hint');
+
+            if (currentWorkMode === 'agent') {
+                startBtn.innerText = "Mit Agent starten";
+                hintEl.innerText = "Im Agent-Modus übernimmt der Agent nach dem Upload alles automatisch und fragt danach nur, ob du zufrieden bist oder manuell anpassen willst.";
+                normalUI.classList.toggle('hidden', !manualExpandedInAgentMode);
+            } else {
+                manualExpandedInAgentMode = false;
+                document.getElementById('agent-result-card').classList.add('hidden');
+                document.getElementById('agent-quick-upload-bar').classList.add('hidden');
+                normalUI.classList.remove('hidden');
+                startBtn.innerText = "Analyse starten";
+                hintEl.innerText = (currentWorkMode === 'mixed')
+                    ? "Im gemischten Modus kannst du einzelne Schritte gezielt an den Agenten delegieren."
+                    : "Im manuellen Modus steuerst du jeden Schritt direkt über die Werkzeuge.";
+            }
+
+            if (delegateTrimBtn) {
+                delegateTrimBtn.classList.toggle('hidden', currentWorkMode === 'manual');
+            }
         }
 
         async function setWorkMode(mode) {
             currentWorkMode = mode;
-            renderWorkModeButtons();
+            applyModeLayout();
             try {
                 await fetch('/api/settings', {
                     method: 'POST',
@@ -599,8 +671,8 @@
                 const s = data.settings || {};
                 const b = data.brand || {};
 
-                currentWorkMode = s.work_mode || 'mixed';
-                renderWorkModeButtons();
+                currentWorkMode = s.work_mode || 'agent';
+                applyModeLayout();
 
                 document.getElementById('ob-church-name').value = b.church_name || '';
                 document.getElementById('ob-website').value = b.website_url || '';
@@ -783,7 +855,7 @@
             const res = await fetch('/api/split-verse', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ref, text })
+                body: JSON.stringify({ ref, text, sid: SID })
             });
             const data = await res.json();
             if (data.ok && Array.isArray(data.parts)) {
@@ -803,7 +875,8 @@
         }
 
         async function uploadFileStream(file, name) {
-            await fetch(`/upload/${SID}/${encodeURIComponent(name)}`, { method: 'PUT', body: file });
+            const res = await fetch(`/upload/${SID}/${encodeURIComponent(name)}`, { method: 'PUT', body: file });
+            if (!res.ok) throw new Error(`Upload fehlgeschlagen (${res.status})`);
         }
 
         function handleVideoSelect(event) {
@@ -820,6 +893,10 @@
             v.src = URL.createObjectURL(file);
             v.currentTime = 1.0;
             document.getElementById('start-analysis-btn').disabled = false;
+
+            if (currentWorkMode === 'agent') {
+                runFullAgentMode();
+            }
         }
 
         function removeVideo() {
@@ -828,6 +905,8 @@
             document.getElementById('dropzone-prompt').classList.remove('hidden');
             document.getElementById('selected-video-info').classList.add('hidden');
             document.getElementById('start-analysis-btn').disabled = true;
+            document.getElementById('agent-result-card').classList.add('hidden');
+            document.getElementById('agent-quick-upload-bar').classList.add('hidden');
         }
 
         function handleIntroSelect(e) { if (e.target.files[0]) { uploadedIntroFile = e.target.files[0]; document.getElementById('intro-label').innerText = uploadedIntroFile.name; document.getElementById('intro-clear-btn').classList.remove('hidden'); } }
@@ -867,10 +946,21 @@
                         clearInterval(mainInterval); mainInterval = null;
                         document.getElementById('ai-progress-section').classList.add('hidden');
                         if (uploadedVideoFile) document.getElementById('start-analysis-btn').disabled = false;
+                        if (data.state === 'error') {
+                            alert("Fehler: " + (data.msg || "Unbekannter Fehler"));
+                        }
                         if (onDone) onDone(data);
                     }
                 } catch (e) {}
             }, 900);
+        }
+
+        function handlePrimaryAction() {
+            if (currentWorkMode === 'agent') {
+                runFullAgentMode();
+            } else {
+                startAIAnalysis();
+            }
         }
 
         async function startAIAnalysis() {
@@ -928,41 +1018,88 @@
         }
 
         async function runFullAgentMode() {
-            await setWorkMode('agent');
-            if (uploadedVideoFile) {
+            if (!uploadedVideoFile) return;
+            document.getElementById('start-analysis-btn').disabled = true;
+            document.getElementById('agent-result-card').classList.add('hidden');
+            document.getElementById('agent-quick-upload-bar').classList.add('hidden');
+            document.getElementById('ai-progress-section').classList.remove('hidden');
+            document.getElementById('ai-status-title').innerText = "Lade Video & starte Agent...";
+            document.getElementById('ai-progress-bar').style.width = "5%";
+            document.getElementById('ai-status-percent').innerText = "5%";
+
+            try {
                 const ext = uploadedVideoFile.name.substring(uploadedVideoFile.name.lastIndexOf('.'));
                 await uploadFileStream(uploadedVideoFile, "video" + ext);
+
+                const jid = SID + "_agent";
+                currentMainJobId = jid;
+                const resp = await fetch('/agent-run', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        sid: SID, jid,
+                        prompt: document.getElementById('yt-desc-prompt').value.trim() || document.getElementById('ai-prompt-input').value.trim(),
+                        custom_addition: document.getElementById('yt-custom-addition').value.trim()
+                    })
+                });
+                if (!resp.ok) throw new Error("Server-Antwort: " + resp.status);
+
+                pollJob(jid, data => {
+                    if (data.state !== 'done') return;
+                    const plan = data.session_plan || {};
+                    if (plan.short_candidates) {
+                        shortCandidates = plan.short_candidates;
+                        renderShortCandidates();
+                    }
+                    const titleVal = plan.youtube?.title || document.getElementById('yt-title-input').value || "Predigt";
+                    const descVal = plan.youtube?.description || "";
+                    document.getElementById('yt-title-input').value = titleVal;
+                    document.getElementById('yt-desc-input').value = descVal;
+
+                    document.getElementById('agent-preview-title').innerText = titleVal;
+                    document.getElementById('agent-preview-desc').innerText = descVal || "–";
+                    document.getElementById('agent-summary-text').innerText =
+                        `Schnitt, 9:16-Short (${shortCandidates.length} Kandidaten), Thumbnail und YouTube-Texte wurden erstellt.`;
+
+                    const thumbUrl = `/output/${activeThumbnailFile}?inline=1&t=${Date.now()}`;
+                    const img = document.getElementById('agent-preview-thumb');
+                    img.src = thumbUrl;
+                    img.classList.remove('hidden');
+                    document.getElementById('agent-preview-no-thumb').classList.add('hidden');
+
+                    const studioImg = document.getElementById('thumb-studio-preview');
+                    studioImg.src = thumbUrl;
+                    studioImg.classList.remove('hidden');
+                    document.getElementById('thumb-studio-empty').classList.add('hidden');
+                    document.getElementById('thumb-studio-download').classList.remove('hidden');
+
+                    document.getElementById('agent-result-card').classList.remove('hidden');
+                    if (window.Notification && Notification.permission === 'granted') {
+                        new Notification('PreachCut Agent fertig', { body: 'Ergebnis steht zur Prüfung bereit.' });
+                    }
+                });
+            } catch (err) {
+                document.getElementById('ai-progress-section').classList.add('hidden');
+                if (uploadedVideoFile) document.getElementById('start-analysis-btn').disabled = false;
+                alert("Fehler beim Starten des Agenten: " + err.message);
             }
-            const jid = SID + "_agent";
-            currentMainJobId = jid;
-            await fetch('/agent-run', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    sid: SID, jid,
-                    prompt: document.getElementById('yt-desc-prompt').value.trim() || document.getElementById('ai-prompt-input').value.trim(),
-                    custom_addition: document.getElementById('yt-custom-addition').value.trim()
-                })
-            });
-            pollJob(jid, data => {
-                const plan = data.session_plan;
-                if (plan?.short_candidates) {
-                    shortCandidates = plan.short_candidates;
-                    renderShortCandidates();
-                }
-                if (plan?.youtube) {
-                    if (plan.youtube.title) document.getElementById('yt-title-input').value = plan.youtube.title;
-                    if (plan.youtube.description) document.getElementById('yt-desc-input').value = plan.youtube.description;
-                }
-                const thumbUrl = `/output/${activeThumbnailFile}?inline=1&t=${Date.now()}`;
-                const img = document.getElementById('thumb-studio-preview');
-                img.src = thumbUrl; img.classList.remove('hidden');
-                document.getElementById('thumb-studio-empty').classList.add('hidden');
-                document.getElementById('thumb-studio-download').classList.remove('hidden');
-                if (window.Notification && Notification.permission === 'granted') {
-                    new Notification('PreachCut Agent fertig', { body: 'Videos, Thumbnail und YouTube-Texte sind bereit.' });
-                }
-            });
+        }
+
+        function acceptAgentResult() {
+            document.getElementById('agent-quick-upload-bar').classList.remove('hidden');
+            document.getElementById('agent-quick-upload-bar').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+
+        function uploadFromAgentQuick() {
+            const priv = document.getElementById('agent-yt-privacy').value;
+            document.getElementById('yt-privacy-select').value = priv;
+            uploadToYouTube();
+        }
+
+        function switchToManualEditing() {
+            manualExpandedInAgentMode = true;
+            document.getElementById('normal-editor-ui').classList.remove('hidden');
+            document.getElementById('editor-workspace').scrollIntoView({ behavior: 'smooth' });
         }
 
         async function generateCustomThumbnail() {
