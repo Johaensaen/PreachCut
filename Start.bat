@@ -16,15 +16,15 @@ if not defined PY_CMD (
 if not defined PY_CMD (
     echo Python nicht gefunden. Installiere Python 3 automatisch...
     where winget >nul 2>nul
-    if %errorlevel%==0 (
+    if not errorlevel 1 (
         winget install -e --id Python.Python.3.12 --silent --accept-package-agreements --accept-source-agreements
     ) else (
-        set "PY_INST=setup\python-installer.exe"
-        set "PY_URL=https://www.python.org/ftp/python/3.12.8/python-3.12.8-amd64.exe"
-        powershell -NoProfile -Command "Invoke-WebRequest -Uri '%PY_URL%' -OutFile '%PY_INST%'"
-        if exist "%PY_INST%" (
-            "%PY_INST%" /passive InstallAllUsers=0 PrependPath=1 Include_test=0
-            del /f /q "%PY_INST%" >nul 2>nul
+        echo Lade Python 3.12 Installer herunter...
+        powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri 'https://www.python.org/ftp/python/3.12.8/python-3.12.8-amd64.exe' -OutFile 'setup\python-installer.exe'"
+        if exist "setup\python-installer.exe" (
+            echo Installiere Python 3.12...
+            "setup\python-installer.exe" /passive InstallAllUsers=0 PrependPath=1 Include_test=0
+            del /f /q "setup\python-installer.exe" >nul 2>nul
         )
     )
 
