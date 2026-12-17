@@ -162,6 +162,36 @@ BACKEND_MSGS = {
 }
 
 
+def resolve_ffmpeg():
+    # 1. imageio_ffmpeg (bevorzugt, da lokal im .venv mitgeliefert)
+    try:
+        import imageio_ffmpeg
+        ff_path = imageio_ffmpeg.get_ffmpeg_exe()
+        if ff_path and Path(ff_path).exists():
+            return ff_path
+    except Exception:
+        pass
+
+    # 2. System-PATH
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+
+    # 3. Typische Windows-Installationspfade (inkl. WinGet)
+    if os.name == "nt":
+        candidates = [Path(r"C:\ffmpeg\bin\ffmpeg.exe")]
+        local_app = os.environ.get("LOCALAPPDATA")
+        if local_app:
+            winget_pkgs = Path(local_app) / "Microsoft" / "WinGet" / "Packages"
+            if winget_pkgs.exists():
+                candidates.extend(winget_pkgs.rglob("ffmpeg.exe"))
+        for cand in candidates:
+            if cand.exists():
+                return str(cand)
+
+    return "ffmpeg"
+
+
 def ensure_dirs():
     for folder in (SETUP_DIR, CONFIG_DIR, BRAND_DIR, WORK, OUT, LANG_DIR):
         folder.mkdir(parents=True, exist_ok=True)
@@ -609,7 +639,6 @@ def find_refs(words, lang_config, custom_tags=None):
         book, j = None, i + 1
         if w in single:
             book = single[w]
-            # Capture optional chapter and verse numbers right after the book name
             ref_parts = [book]
             if j < len(toks) and toks[j][0].isdigit():
                 ref_parts.append(toks[j][0])
@@ -1645,8 +1674,8 @@ class H(BaseHTTPRequestHandler):
 def main():
     global FF
     ensure_dirs()
-    import imageio_ffmpeg
-    FF = imageio_ffmpeg.get_ffmpeg_exe()
+    FF = resolve_ffmpeg()
+    print(f"Using FFmpeg: {FF}")
     port = resolve_port(DEFAULT_PORT)
     shutil.rmtree(WORK, ignore_errors=True)
     WORK.mkdir(exist_ok=True)
