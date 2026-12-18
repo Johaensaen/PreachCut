@@ -1,10 +1,12 @@
 numpy<2
 imageio-ffmpeg
-faster-whisper
-av
+faster-whisper>=1.1.0
+av>=13,<16
 gpt4all
 opencv-python-headless
+pillow
+python-docx
+pypdf
 google-api-python-client
 google-auth-oauthlib
 google-auth-httplib2
-pillow
