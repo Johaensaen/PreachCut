@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import inspect
 import json
 import math
 import os
@@ -79,8 +80,8 @@ DEFAULT_SETTINGS = {
 
 DEFAULT_REQUIREMENTS = """numpy<2
 imageio-ffmpeg
-faster-whisper
-av
+faster-whisper>=1.1.0
+av>=13,<16
 gpt4all
 opencv-python-headless
 pillow
@@ -167,6 +168,20 @@ BACKEND_MSGS = {
         "yt_done": "YouTube upload complete!"
     }
 }
+
+
+def check_whisper_av_compatibility():
+    try:
+        import av
+        import faster_whisper  # noqa: F401
+        sig = inspect.signature(av.open)
+        if "metadata_errors" not in sig.parameters:
+            raise RuntimeError(
+                "Inkompatible PyAV-Version erkannt (metadata_errors fehlt). "
+                "Bitte PreachCut über Start.bat neu starten, damit av/faster-whisper automatisch angepasst werden."
+            )
+    except ImportError as e:
+        raise RuntimeError(f"Whisper-Abhängigkeit fehlt: {e}") from e
 
 
 def resolve_ffmpeg():
@@ -1179,6 +1194,7 @@ def analyze(p):
             all_word_objs = json.loads(words_file.read_text(encoding="utf-8"))
             words = [(w["start"], w["word"]) for w in all_word_objs]
         else:
+            check_whisper_av_compatibility()
             from faster_whisper import WhisperModel
             job["msg"] = get_msg(ui_lang, "loading_model", lang=lang_code.upper())
             try:
