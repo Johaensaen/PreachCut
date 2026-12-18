@@ -55,5 +55,22 @@ if exist "setup\requirements.txt" (
     ".venv\Scripts\python.exe" -m pip install -r "setup\requirements.txt"
 )
 
-".venv\Scripts\python.exe" start.py
+echo [INFO] Pruefe Kompatibilitaet zwischen faster-whisper und av...
+".venv\Scripts\python.exe" -c "import inspect, av, faster_whisper; assert 'metadata_errors' in inspect.signature(av.open).parameters" >nul 2>&1
+if errorlevel 1 (
+    echo [INFO] Inkompatible av/faster-whisper-Version erkannt. Installiere passende Versionen nach...
+    ".venv\Scripts\python.exe" -m pip install --upgrade --disable-pip-version-check "av>=13,<16" "faster-whisper>=1.1.0"
+    ".venv\Scripts\python.exe" -c "import inspect, av, faster_whisper; assert 'metadata_errors' in inspect.signature(av.open).parameters" >nul 2>&1
+    if errorlevel 1 (
+        echo [WARN] Automatische Korrektur fehlgeschlagen. Versuche Neuinstallation...
+        ".venv\Scripts\python.exe" -m pip install --force-reinstall --no-cache-dir --disable-pip-version-check "av>=13,<16" "faster-whisper>=1.1.0"
+    )
+)
+
+".venv\Scripts\python.exe" start.py %*
+set "EXIT_CODE=%ERRORLEVEL%"
+if not "%EXIT_CODE%"=="0" (
+    echo [FEHLER] start.py wurde mit Code %EXIT_CODE% beendet.
+)
 pause
+exit /b %EXIT_CODE%
