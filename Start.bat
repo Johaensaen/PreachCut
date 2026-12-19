@@ -56,11 +56,11 @@ if exist "setup\requirements.txt" (
 )
 
 echo [INFO] Pruefe Kompatibilitaet zwischen faster-whisper und av...
-".venv\Scripts\python.exe" -c "import inspect, av, faster_whisper; assert 'metadata_errors' in inspect.signature(av.open).parameters" >nul 2>&1
+".venv\Scripts\python.exe" -c "import av, faster_whisper; v=tuple(int(x) for x in av.__version__.split('.')[:2] if x.isdigit()); assert (13,0) <= v < (16,0)" >nul 2>&1
 if errorlevel 1 (
     echo [INFO] Inkompatible av/faster-whisper-Version erkannt. Installiere passende Versionen nach...
     ".venv\Scripts\python.exe" -m pip install --upgrade --disable-pip-version-check "av>=13,<16" "faster-whisper>=1.1.0"
-    ".venv\Scripts\python.exe" -c "import inspect, av, faster_whisper; assert 'metadata_errors' in inspect.signature(av.open).parameters" >nul 2>&1
+    ".venv\Scripts\python.exe" -c "import av, faster_whisper; v=tuple(int(x) for x in av.__version__.split('.')[:2] if x.isdigit()); assert (13,0) <= v < (16,0)" >nul 2>&1
     if errorlevel 1 (
         echo [WARN] Automatische Korrektur fehlgeschlagen. Versuche Neuinstallation...
         ".venv\Scripts\python.exe" -m pip install --force-reinstall --no-cache-dir --disable-pip-version-check "av>=13,<16" "faster-whisper>=1.1.0"
