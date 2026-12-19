@@ -174,11 +174,14 @@ def check_whisper_av_compatibility():
     try:
         import av
         import faster_whisper  # noqa: F401
-        sig = inspect.signature(av.open)
-        if "metadata_errors" not in sig.parameters:
+
+        ver_str = str(getattr(av, "__version__", "0"))
+        parts = [int(x) for x in ver_str.split(".")[:2] if x.isdigit()]
+        major = parts[0] if parts else 0
+        if not (13 <= major < 16):
             raise RuntimeError(
-                "Inkompatible PyAV-Version erkannt (metadata_errors fehlt). "
-                "Bitte PreachCut über Start.bat neu starten, damit av/faster-whisper automatisch angepasst werden."
+                f"Inkompatible PyAV-Version ({ver_str}) erkannt. "
+                "Bitte PreachCut über Start.bat neu starten, damit av>=13,<16 installiert wird."
             )
     except ImportError as e:
         raise RuntimeError(f"Whisper-Abhängigkeit fehlt: {e}") from e
