@@ -14,9 +14,10 @@ Never commit credentials, tokens, or personal media files to Git:
 
 Before pushing changes, verify with `git status` or GitHub Desktop that no local secrets or church/member recordings are staged.
 
-## Local Server & Execution Notes
+## Local Server, Home Network (LAN) & Execution Notes
 
-* **Loopback binding:** The built-in HTTP server binds to `127.0.0.1`. Do not expose the port directly to untrusted networks or the public internet without authentication and TLS.
+* **Loopback default:** By default, the built-in HTTP server binds to `127.0.0.1` so only your computer can reach it.
+* **Home-network / mobile access (QR code):** If you explicitly enable home-network access (`lan_access_enabled` / `PREACHCUT_HOST=0.0.0.0`), the UI and API become reachable to other devices on your local Wi-Fi. Use this strictly in trusted home/church networks, never on public or guest Wi-Fi, and do not expose the port to the public internet without authentication and TLS.
 * **External models & templates:** Only place `.gguf` models, `.pdf`/`.docx` templates, and media files from trusted sources into `models/`, `work/`, or `output/`.
 * **SMTP credentials:** Prefer app passwords where supported and restrict file permissions on `config/` on multi-user systems.
 
