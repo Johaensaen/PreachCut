@@ -26,6 +26,7 @@ from .config import (
     get_settings,
     load_language_config,
     load_session_plan,
+    log_error,
     save_session_plan,
     send_completion_email,
 )
@@ -44,12 +45,16 @@ MODEL_SETUP = {"state": "idle", "pct": 0, "msg": "", "all_ready": False}
 _MODEL_SETUP_LOCK = threading.Lock()
 
 
-def _mark_job_error(job):
+def _mark_job_error(job, context="Job"):
     if job.get("state") == "cancelled":
         return
     detail = traceback.format_exc().strip()
-    print(detail)
-    job.update(state="error", msg=detail)
+    last_msg = str(job.get("msg") or "")[:300]
+    log_path = log_error(
+        f"{context} fehlgeschlagen (Fortschritt: {job.get('pct', '?')}%, letzte Meldung: {last_msg or '-'})",
+        detail=detail,
+    )
+    job.update(state="error", msg=detail, error_log=log_path)
 
 
 def get_models_status_snapshot():
@@ -137,7 +142,7 @@ def generate_custom_thumbnail_job(p):
         job.update(state="done", pct=100, msg=get_msg(ui_lang, "thumb_done"), thumbnail=out_custom.name)
     except Exception as e:
         if job.get("state") != "cancelled":
-            _mark_job_error(job)
+            _mark_job_error(job, "Thumbnail-Erstellung")
 
 
 def analyze(p):
@@ -239,7 +244,7 @@ def analyze(p):
         job.update(state="done", pct=100, msg=get_msg(ui_lang, "done"), refs=raw_refs, session_plan=plan)
     except Exception as e:
         if job.get("state") != "cancelled":
-            _mark_job_error(job)
+            _mark_job_error(job, "Analyse/Transkription")
 
 
 def render_short_only_job(p):
@@ -257,7 +262,7 @@ def render_short_only_job(p):
         job.update(state="done", pct=100, msg=get_msg(ui_lang, "done"), files=[out_short.name], session_plan=plan)
     except Exception as e:
         if job.get("state") != "cancelled":
-            _mark_job_error(job)
+            _mark_job_error(job, "Short-Rendering")
 
 
 def apply_long_slide_overlay_job(p):
@@ -293,7 +298,7 @@ def apply_long_slide_overlay_job(p):
         job.update(state="done", pct=100, msg=get_msg(ui_lang, "done"), files=[src_long.name], session_plan=plan, overlapping_shorts=overlapping, short_rerendered=short_rerendered, diagnostics=diag_event)
     except Exception as e:
         if job.get("state") != "cancelled":
-            _mark_job_error(job)
+            _mark_job_error(job, "Langversion mit Folien-Overlay")
 
 
 def process(p):
@@ -314,7 +319,7 @@ def process(p):
         job.update(state="done", pct=100, msg=get_msg(ui_lang, "done"), files=[out_main.name, out_short.name], thumbnail=out_thumb.name if has_thumb else None)
     except Exception as e:
         if job.get("state") != "cancelled":
-            _mark_job_error(job)
+            _mark_job_error(job, "Rendering (Langversion + Short)")
 
 
 def _run_subjob(parent_job, sub_jid, fn, payload, start_pct, end_pct):
@@ -406,7 +411,7 @@ def run_agent_workflow_job(p):
         job.update(state="cancelled", msg=get_msg(ui_lang, "cancelled"))
     except Exception as e:
         if job.get("state") != "cancelled":
-            _mark_job_error(job)
+            _mark_job_error(job, "Agentenlauf")
 
 
 def upload_to_youtube_job(p):
@@ -430,4 +435,4 @@ def upload_to_youtube_job(p):
         job.update(state="done", pct=100, msg=get_msg(ui_lang, "yt_done"), youtube_url=f"https://youtu.be/{video_id}" if video_id else None)
     except Exception as e:
         if job.get("state") != "cancelled":
-            _mark_job_error(job)
+            _mark_job_error(job, "YouTube-Upload")

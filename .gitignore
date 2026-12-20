@@ -28,3 +28,6 @@ Thumbs.db
 # Lokale Standard-Konfigurationen (optional ignorieren)
 config/settings.json
 brand/brand.json
+
+# Fehler-Log (lokal, zum Debuggen)
+logs/

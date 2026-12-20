@@ -5,6 +5,7 @@ import mimetypes
 import re
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -28,6 +29,7 @@ from .config import (
     get_msg,
     get_settings,
     load_json_safe,
+    log_error,
     resolve_drop_destination,
     save_brand,
     save_settings,
@@ -60,21 +62,34 @@ class QuietThreadingHTTPServer(ThreadingHTTPServer):
     def handle_error(self, request, client_address):
         _, exc, _ = sys.exc_info()
         if exc is not None and _is_disconnect_error(exc):
+            # Verbindungsabbrüche bei API-/Upload-Anfragen protokolliert der
+            # Request-Wrapper in H._handle_request mit Methode und Pfad.
             return
+        if exc is not None:
+            log_error(f"Unerwarteter Serverfehler (Client {client_address})", exc=exc)
         super().handle_error(request, client_address)
 
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
+    def send_error(self, code, message=None, explain=None):
+        self._response_status = code
+        super().send_error(code, message, explain)
+
     def send(self, data, ctype="application/json", status=200, extra_headers=None):
+        self._response_status = status
         try:
             self.send_response(status)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
-            if extra_headers:
-                for k, v in extra_headers.items():
-                    self.send_header(k, v)
+            headers = dict(extra_headers or {})
+            # Status-/API-Antworten nie cachen: Ein alter Zwischenstand im
+            # Browser sieht sonst aus wie ein hängender/abgebrochener Job.
+            if ("application/json" in ctype or "text/html" in ctype) and "Cache-Control" not in headers:
+                headers["Cache-Control"] = "no-store"
+            for k, v in headers.items():
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(data)
         except OSError as exc:
@@ -105,6 +120,7 @@ class H(BaseHTTPRequestHandler):
             status = 206
 
         length = (end - start + 1) if file_size > 0 else 0
+        self._response_status = status
         try:
             self.send_response(status)
             self.send_header("Content-Type", ctype)
@@ -128,7 +144,65 @@ class H(BaseHTTPRequestHandler):
             if not _is_disconnect_error(exc):
                 raise
 
+    def _handle_request(self, handler):
+        """Führt einen Request aus und macht Fehler im Terminal/Log sichtbar.
+
+        Vorher war log_message abgeschaltet und Verbindungsabbrüche wurden
+        still geschluckt: Im Terminal stand dann gar nichts, während der
+        Browser nur „Verbindung verloren“ melden konnte.
+        """
+        started = time.monotonic()
+        self._response_status = None
+        method = getattr(self, "command", "?")
+        path = urlparse(getattr(self, "path", "") or "").path
+        try:
+            handler()
+        except OSError as exc:
+            if _is_disconnect_error(exc):
+                # Medien-/Static-Abbrüche (Video spulen, Vorschau schließen)
+                # sind normal und würden das Log fluten. API/Upload zählt.
+                if method in ("POST", "PUT") or path.startswith(("/api/", "/status/", "/upload/", "/cancel/")):
+                    log_error(
+                        f"Verbindung vom Browser getrennt bei {method} {path}",
+                        detail=(
+                            f"{type(exc).__name__}: {exc}\n"
+                            f"Client: {self.client_address}\n"
+                            f"Dauer bis zum Abbruch: {time.monotonic() - started:.2f}s\n"
+                            "Mögliche Ursachen: Tab/Fenster geschlossen, Handy im WLAN weg, "
+                            "Browser hat die Anfrage abgebrochen oder der Rechner war stark ausgelastet."
+                        ),
+                    )
+                return
+            raise
+        except Exception as exc:
+            log_path = log_error(f"Serverfehler bei {method} {path} (Client {self.client_address})", exc=exc)
+            try:
+                self.send(json.dumps({
+                    "ok": False,
+                    "error": f"{type(exc).__name__}: {exc}",
+                    "error_log": log_path,
+                    "hint": "Details stehen im Terminal und in logs/preachcut-errors.log.",
+                }, ensure_ascii=False).encode("utf-8"), status=500)
+            except OSError:
+                pass
+        finally:
+            duration = time.monotonic() - started
+            status = getattr(self, "_response_status", None)
+            # Kein Spam durch Status-Polling alle 900 ms: nur Schreibzugriffe,
+            # Fehler und auffällig langsame Antworten ins Terminal.
+            if method != "GET" or (status or 0) >= 400 or duration > 2.0:
+                print(f"[HTTP] {method} {path} -> {status or '-'} ({duration:.2f}s)", flush=True)
+
     def do_GET(self):
+        self._handle_request(self._do_GET)
+
+    def do_PUT(self):
+        self._handle_request(self._do_PUT)
+
+    def do_POST(self):
+        self._handle_request(self._do_POST)
+
+    def _do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
         qs = parse_qs(parsed.query or "")
@@ -153,6 +227,10 @@ class H(BaseHTTPRequestHandler):
                     ctype = "application/javascript; charset=utf-8"
                 return self.send(target.read_bytes(), ctype or "application/octet-stream", extra_headers={"Cache-Control": "public, max-age=3600"})
             return self.send_error(404)
+        if path == "/api/ping":
+            # Winziger Lebenszeichen-Endpunkt: Die UI prüft damit nach einem
+            # Verbindungsabbruch, ob der Server überhaupt noch erreichbar ist.
+            return self.send(json.dumps({"ok": True, "server_time": time.time()}).encode())
         if path == "/api/languages":
             return self.send(json.dumps(get_available_languages()).encode())
         if path == "/api/health":
@@ -189,7 +267,36 @@ class H(BaseHTTPRequestHandler):
                 "fingerprints_count": len(load_json_safe(SLIDE_FINGERPRINTS_FILE, []))
             }, ensure_ascii=False, indent=2).encode("utf-8"))
         if path.startswith("/status/"):
-            return self.send(json.dumps(JOBS.get(path[8:], {"state": "error", "msg": "Unknown"})).encode())
+            jid = path[8:]
+            job = JOBS.get(jid)
+            if job is None:
+                # Häufigste Ursache: Server wurde neu gestartet, Jobs liegen
+                # nur im Arbeitsspeicher. Das muss die UI klar sagen können.
+                return self.send(json.dumps({
+                    "state": "error",
+                    "error_code": "job_not_found",
+                    "jid": jid,
+                    "msg": (
+                        f"Job '{jid}' ist dem Server nicht (mehr) bekannt. "
+                        "Wahrscheinlich wurde PreachCut zwischenzeitlich neu gestartet "
+                        "oder das Terminal-Fenster geschlossen; laufende Jobs liegen nur "
+                        "im Arbeitsspeicher und gehen beim Neustart verloren."
+                    ),
+                }, ensure_ascii=False).encode("utf-8"), status=404)
+            # Der Job-Thread mutiert das Dict parallel; beim Serialisieren kann
+            # das selten mit RuntimeError knallen. Kurz wiederholen statt die
+            # Verbindung abzubrechen (genau das sah aus wie „Server weg“).
+            last_exc = None
+            for _attempt in range(3):
+                try:
+                    payload = json.dumps(dict(job), ensure_ascii=False, default=str).encode("utf-8")
+                    break
+                except (RuntimeError, TypeError, ValueError) as exc:
+                    last_exc = exc
+                    time.sleep(0.05)
+            else:
+                raise last_exc
+            return self.send(payload)
         f = OUT / Path(path).name
         if (path.startswith("/output/") or path.startswith("/fertig/")) and f.is_file():
             ctype = "image/jpeg" if f.suffix.lower() in (".jpg", ".jpeg") else ("image/png" if f.suffix.lower() == ".png" else "video/mp4")
@@ -197,7 +304,48 @@ class H(BaseHTTPRequestHandler):
             return self._serve_file_with_range(f, ctype, inline=inline)
         self.send_error(404)
 
-    def do_PUT(self):
+    def _receive_upload(self, dest_path, total, label):
+        """Schreibt einen Upload und prüft, ob er vollständig angekommen ist.
+
+        Vorher wurde bei einem Verbindungsabbruch mitten im Upload die
+        abgeschnittene Datei einfach behalten und mit ok:true geantwortet;
+        der Fehler tauchte dann erst viel später und ohne Zusammenhang auf.
+        """
+        received = 0
+        remaining = total
+        with open(dest_path, "wb") as f:
+            while remaining > 0:
+                chunk = self.rfile.read(min(remaining, 1 << 20))
+                if not chunk:
+                    break
+                f.write(chunk)
+                received += len(chunk)
+                remaining -= len(chunk)
+        if received < total:
+            log_error(
+                f"Upload unvollständig abgebrochen: {label}",
+                detail=(
+                    f"Erwartet: {total} Bytes, erhalten: {received} Bytes "
+                    f"({(100 * received / total) if total else 0:.1f}%).\n"
+                    f"Client: {self.client_address}\n"
+                    "Die unvollständige Datei wurde gelöscht. Mögliche Ursachen: "
+                    "Tab geschlossen, WLAN-Verbindung weg, Rechner im Ruhezustand "
+                    "oder Browser/Netzwerk hat die Verbindung getrennt."
+                ),
+            )
+            try:
+                dest_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            self.send(json.dumps({
+                "ok": False,
+                "error": f"Upload unvollständig: {received} von {total} Bytes erhalten.",
+                "error_log": "logs/preachcut-errors.log",
+            }, ensure_ascii=False).encode("utf-8"), status=400)
+            return False
+        return True
+
+    def _do_PUT(self):
         parsed = urlparse(self.path)
         if parsed.path == "/api/drop-file":
             raw_name = self.headers.get("X-Filename", "")
@@ -209,11 +357,8 @@ class H(BaseHTTPRequestHandler):
             except ValueError:
                 return self.send(b'{"ok":false,"error":"Invalid Content-Length"}', status=400)
             dest_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(dest_path, "wb") as f:
-                while n > 0:
-                    c = self.rfile.read(min(n, 1 << 20))
-                    if not c: break
-                    f.write(c); n -= len(c)
+            if not self._receive_upload(dest_path, n, f"Vorlage {rel_display}"):
+                return
             return self.send(json.dumps({"ok": True, "saved_as": rel_display}, ensure_ascii=False).encode("utf-8"))
         parts = parsed.path.split("/", 3)
         if len(parts) != 4 or parts[1] != "upload" or not parts[2] or not parts[3]:
@@ -225,14 +370,11 @@ class H(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             return self.send(b'{"ok":false,"error":"Invalid Content-Length"}', status=400)
-        with open(d / clean(name), "wb") as f:
-            while n > 0:
-                c = self.rfile.read(min(n, 1 << 20))
-                if not c: break
-                f.write(c); n -= len(c)
+        if not self._receive_upload(d / clean(name), n, f"Video-Upload {clean(sid)}/{clean(name)}"):
+            return
         self.send(b'{"ok":true}')
 
-    def do_POST(self):
+    def _do_POST(self):
         path = urlparse(self.path).path
         if path.startswith("/cancel/"):
             jid = path[8:]
@@ -274,5 +416,26 @@ class H(BaseHTTPRequestHandler):
         jid = p.get("jid") or (p["sid"] + "_job")
         p["jid"] = jid
         JOBS[jid] = {"state": "run", "pct": 5, "msg": get_msg(ui_lang, msg_key, lang=p.get("language", "de").upper()), "files": [], "refs": []}
-        threading.Thread(target=fn, args=(p,), daemon=True).start()
+
+        def _run_job():
+            job_started = time.monotonic()
+            print(f"[Job] Start: {jid} ({path})", flush=True)
+            try:
+                fn(p)
+            except Exception as exc:
+                # Die Job-Funktionen fangen ihre Fehler selbst; hier landet nur,
+                # was bisher still im Thread gestorben wäre.
+                log_path = log_error(f"Unerwarteter Fehler im Job {jid} ({path})", exc=exc)
+                job = JOBS.get(jid)
+                if job is not None and job.get("state") != "cancelled":
+                    job.update(state="error", msg=f"{type(exc).__name__}: {exc}", error_log=log_path)
+            finally:
+                job = JOBS.get(jid) or {}
+                print(
+                    f"[Job] Ende: {jid} -> {job.get('state', '?')} "
+                    f"({job.get('pct', '?')}%, {time.monotonic() - job_started:.1f}s)",
+                    flush=True,
+                )
+
+        threading.Thread(target=_run_job, daemon=True).start()
         self.send(b'{"ok":true}')

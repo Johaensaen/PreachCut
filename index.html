@@ -64,20 +64,30 @@
         </div>
     </div>
 
-    <!-- Fehler-Pop-up -->
+    <!-- Fehler-Pop-up mit Erklärung, Prüfpunkten und kopierbaren Debug-Details -->
     <div id="error-modal" class="hidden fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-        <div class="glass-panel rounded-2xl p-6 max-w-lg w-full border border-red-500/50 space-y-4">
-            <div class="flex items-center justify-between">
+        <div class="error-modal-card glass-panel rounded-2xl p-6 w-full border border-red-500/50 space-y-4">
+            <div class="flex items-center justify-between gap-3">
                 <h3 class="font-bold text-red-300 text-sm flex items-center gap-2">
                     <i class="fa-solid fa-circle-exclamation"></i>
-                    <span>Fehler im Prozess / Terminal</span>
+                    <span id="error-modal-title">Fehler im Prozess / Terminal</span>
                 </h3>
-                <button onclick="document.getElementById('error-modal').classList.add('hidden')" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+                <button onclick="closeErrorPopup()" class="text-slate-400 hover:text-white" aria-label="Fehlerdialog schließen"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <pre id="error-modal-text" class="text-xs text-red-100 bg-slate-950 border border-red-900/60 rounded-xl p-3 whitespace-pre-wrap max-h-60 overflow-y-auto"></pre>
-            <div class="flex justify-end gap-2">
-                <button onclick="navigator.clipboard?.writeText(document.getElementById('error-modal-text').textContent)" class="px-3 py-1.5 bg-slate-800 text-xs font-semibold text-slate-200 rounded-lg">Kopieren</button>
-                <button onclick="document.getElementById('error-modal').classList.add('hidden')" class="px-4 py-1.5 bg-red-600 text-xs font-bold text-white rounded-lg">OK</button>
+            <p id="error-modal-summary" class="text-sm font-semibold text-slate-100"></p>
+            <p id="error-modal-explanation" class="hidden text-xs text-slate-300 leading-relaxed"></p>
+            <div id="error-modal-hints-wrap" class="hidden">
+                <p class="text-xs font-bold text-slate-200">Das kannst du prüfen:</p>
+                <ul id="error-modal-hints" class="error-modal-hints text-xs text-slate-300"></ul>
+            </div>
+            <div id="error-modal-details-wrap" class="hidden">
+                <p class="text-xs font-bold text-slate-200">Technische Details <span class="font-normal text-slate-400">(zum Kopieren und Debuggen)</span></p>
+                <pre id="error-modal-text" class="text-xs text-red-100 bg-slate-950 border border-red-900/60 rounded-xl p-3 whitespace-pre-wrap max-h-60 overflow-y-auto"></pre>
+            </div>
+            <div class="flex flex-wrap justify-end gap-2">
+                <button id="error-modal-retry-btn" onclick="retryErrorAction()" class="hidden px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white rounded-lg">Erneut versuchen</button>
+                <button id="error-modal-copy-btn" onclick="copyErrorReport(this)" class="px-3 py-1.5 bg-slate-800 text-xs font-semibold text-slate-200 rounded-lg">Bericht kopieren</button>
+                <button onclick="closeErrorPopup()" class="px-4 py-1.5 bg-red-600 text-xs font-bold text-white rounded-lg">OK</button>
             </div>
         </div>
     </div>
@@ -163,11 +173,26 @@
             </div>
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div class="lg:col-span-2">
-                    <div id="video-dropzone" onclick="document.getElementById('video-input').click()" class="border-2 border-dashed border-slate-700 rounded-xl p-6 text-center bg-slate-900/40 cursor-pointer min-h-[160px] flex flex-col justify-center gap-2">
+                    <div id="video-dropzone" onclick="document.getElementById('video-input').click()" class="video-dropzone border-2 border-dashed border-slate-700 rounded-xl p-4 bg-slate-900/40 cursor-pointer" title="Video auswählen oder hierher ziehen">
                         <input type="file" id="video-input" accept="video/*" class="hidden" onchange="handleVideoSelect(event)">
-                        <i class="fa-solid fa-cloud-arrow-up text-2xl text-indigo-400"></i>
-                        <p id="video-filename" class="text-sm font-semibold text-slate-200">Predigtvideo wählen oder hierher ziehen</p>
-                        <p class="text-xs text-slate-400">Unterstützt lokale MP4/MOV/MKV-Dateien (Offline-Verarbeitung)</p>
+                        <div class="video-preview-layout">
+                            <div id="video-preview-frame" class="video-preview-frame" aria-live="polite">
+                                <img id="video-preview-img" class="video-preview-img hidden" alt="Vorschaubild des ausgewählten Videos">
+                                <div id="video-preview-placeholder" class="video-preview-placeholder">
+                                    <i id="video-preview-icon" class="fa-solid fa-cloud-arrow-up text-2xl text-indigo-400"></i>
+                                    <span id="video-preview-placeholder-text">Noch kein Video ausgewählt</span>
+                                </div>
+                                <span id="video-preview-time" class="video-preview-badge hidden"></span>
+                                <span id="video-preview-duration" class="video-preview-badge video-preview-duration hidden"></span>
+                            </div>
+                            <div class="video-preview-info">
+                                <p id="video-filename" class="text-sm font-semibold text-slate-200">Predigtvideo wählen oder hierher ziehen</p>
+                                <p id="video-meta" class="text-xs text-slate-400">Unterstützt lokale MP4/MOV/MKV-Dateien (Offline-Verarbeitung)</p>
+                                <p id="video-preview-status" class="video-preview-status hidden"></p>
+                                <div id="video-filmstrip" class="video-filmstrip hidden" aria-label="Weitere Vorschaubilder aus dem Video"></div>
+                                <p id="video-change-hint" class="text-xs text-indigo-300 hidden"><i class="fa-solid fa-rotate"></i> Klicken, um ein anderes Video zu wählen</p>
+                            </div>
+                        </div>
                     </div>
                 </div>
                 <div class="space-y-3">
@@ -179,15 +204,40 @@
             </div>
         </section>
 
-        <!-- Fortschritt -->
-        <section id="ai-progress-section" class="hidden glass-panel rounded-2xl p-6 border border-indigo-500/30 space-y-4 scroll-anchor">
-            <div class="flex items-center justify-between">
+        <!-- Fortschritt / Agent wird geweckt -->
+        <section id="ai-progress-section" class="hidden glass-panel rounded-2xl p-6 border border-indigo-500/30 space-y-4 scroll-anchor" aria-live="polite">
+            <div class="flex items-center justify-between gap-3">
                 <h3 id="ai-status-title" class="font-semibold text-slate-200">Arbeite...</h3>
                 <div class="flex items-center gap-4">
+                    <span id="agent-elapsed" class="agent-elapsed hidden"></span>
                     <span id="ai-status-percent" class="text-sm font-bold text-indigo-400">0%</span>
-                    <button onclick="cancelMainJob()" class="px-3 py-1 bg-red-600 text-white text-xs font-semibold rounded-lg">Abbrechen</button>
+                    <button id="cancel-main-job-btn" onclick="cancelMainJob()" class="px-3 py-1 bg-red-600 text-white text-xs font-semibold rounded-lg">Abbrechen</button>
+                    <button id="dismiss-progress-btn" onclick="dismissProgress()" class="hidden px-3 py-1 bg-slate-800 text-slate-200 text-xs font-semibold rounded-lg">Ausblenden</button>
                 </div>
             </div>
+
+            <div id="agent-wake-panel" class="agent-wake-panel hidden">
+                <div id="agent-avatar" class="agent-avatar" data-state="waking" aria-hidden="true">
+                    <span class="agent-zzz agent-zzz-1">Z</span>
+                    <span class="agent-zzz agent-zzz-2">z</span>
+                    <span class="agent-zzz agent-zzz-3">z</span>
+                    <i id="agent-avatar-icon" class="fa-solid fa-robot"></i>
+                    <span id="agent-avatar-badge" class="agent-avatar-badge"><i class="fa-solid fa-bell"></i></span>
+                </div>
+                <div class="agent-wake-copy">
+                    <p id="agent-speech" class="agent-speech">Gähn … ich bin wach! Gib mir kurz das Video.</p>
+                    <p class="agent-live-label">Gerade passiert: <span id="agent-live-detail">Dein Klick ist angekommen.</span></p>
+                    <ol id="agent-stages" class="agent-stages">
+                        <li data-stage="wake"><span class="agent-stage-icon"><i class="fa-solid fa-bell"></i></span><span>Wecker klingelt</span></li>
+                        <li data-stage="upload"><span class="agent-stage-icon"><i class="fa-solid fa-cloud-arrow-up"></i></span><span>Video entgegennehmen</span></li>
+                        <li data-stage="analyze"><span class="agent-stage-icon"><i class="fa-solid fa-headphones"></i></span><span>Predigt anhören &amp; transkribieren</span></li>
+                        <li data-stage="plan"><span class="agent-stage-icon"><i class="fa-solid fa-list-check"></i></span><span>Stellen, Titel &amp; Plan sortieren</span></li>
+                        <li data-stage="render"><span class="agent-stage-icon"><i class="fa-solid fa-scissors"></i></span><span>Langversion &amp; Short schneiden</span></li>
+                        <li data-stage="finish"><span class="agent-stage-icon"><i class="fa-solid fa-image"></i></span><span>Thumbnail &amp; Review vorbereiten</span></li>
+                    </ol>
+                </div>
+            </div>
+
             <div class="w-full bg-slate-800 h-2.5 rounded-full overflow-hidden">
                 <div id="ai-progress-bar" class="bg-indigo-500 h-full w-0 transition-all duration-300"></div>
             </div>
@@ -248,8 +298,12 @@
         let SID = "session_" + Math.random().toString(36).substring(2, 9);
         let currentWorkMode = "agent";
         let uploadedVideoFile = null, uploadedVideoKey = null, mainInterval = null, currentMainJobId = null;
+        let pollGeneration = 0;
         let shortCandidates = [], autoScrollEnabled = true;
         let lastScrolledSectionId = null;
+        let videoPreviewObjectUrl = null, videoPreviewRunId = 0;
+        let startInFlight = false, agentFeedbackActive = false, agentStartedAt = null, agentElapsedTimer = null;
+        let activeUploadXhr = null;
 
         function scrollToSectionWithMargin(el) {
             if (!autoScrollEnabled || !el) return;
@@ -260,21 +314,171 @@
             });
         }
 
-        function showErrorPopup(msg) {
-            document.getElementById('error-modal-text').textContent = msg || 'Unbekannter Fehler';
+        let errorRetryHandler = null;
+        let lastErrorReport = '';
+
+        function formatErrorDetails(details) {
+            return Object.entries(details || {})
+                .filter(([, v]) => v !== undefined && v !== null && v !== '')
+                .map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`)
+                .join('\n');
+        }
+
+        // msg: String oder Error (mit optionalen .details/.status).
+        // options: { title, explanation, hints: [], details: {}, onRetry, retryLabel }
+        function showErrorPopup(msg, options = {}) {
+            let summary = msg;
+            const details = { ...(msg && typeof msg === 'object' ? msg.details : null), ...(options.details || {}) };
+            if (msg && typeof msg === 'object') summary = msg.message || String(msg);
+            summary = summary || 'Unbekannter Fehler';
+
+            document.getElementById('error-modal-title').textContent = options.title || 'Fehler im Prozess / Terminal';
+            document.getElementById('error-modal-summary').textContent = summary;
+
+            const explanationEl = document.getElementById('error-modal-explanation');
+            explanationEl.textContent = options.explanation || '';
+            explanationEl.classList.toggle('hidden', !options.explanation);
+
+            const hintsWrap = document.getElementById('error-modal-hints-wrap');
+            const hintsList = document.getElementById('error-modal-hints');
+            hintsList.innerHTML = '';
+            (options.hints || []).forEach(hint => {
+                const li = document.createElement('li');
+                li.textContent = hint;
+                hintsList.appendChild(li);
+            });
+            hintsWrap.classList.toggle('hidden', !(options.hints || []).length);
+
+            const hasDetails = Object.keys(details).length > 0;
+            const detailText = hasDetails ? formatErrorDetails({
+                'Zeitpunkt': new Date().toLocaleString('de-DE'),
+                'Seite': window.location.href,
+                'Modus': currentWorkMode,
+                'Session': SID,
+                ...details
+            }) : '';
+            document.getElementById('error-modal-text').textContent = detailText;
+            document.getElementById('error-modal-details-wrap').classList.toggle('hidden', !hasDetails);
+
+            errorRetryHandler = options.onRetry || null;
+            const retryBtn = document.getElementById('error-modal-retry-btn');
+            retryBtn.textContent = options.retryLabel || 'Erneut versuchen';
+            retryBtn.classList.toggle('hidden', !errorRetryHandler);
+
+            lastErrorReport = [
+                document.getElementById('error-modal-title').textContent,
+                summary,
+                options.explanation || '',
+                (options.hints || []).length ? 'Prüfpunkte:\n' + options.hints.map(h => '- ' + h).join('\n') : '',
+                detailText ? 'Technische Details:\n' + detailText : ''
+            ].filter(Boolean).join('\n\n');
+
             document.getElementById('error-modal').classList.remove('hidden');
         }
 
-        window.addEventListener('error', ev => showErrorPopup(ev.message || 'Browser-Fehler'));
-        window.addEventListener('unhandledrejection', ev => showErrorPopup(String(ev.reason || 'Netzwerk-/Promise-Fehler')));
+        function showCaughtError(prefix, err, options = {}) {
+            const summary = prefix + (err?.message || String(err || 'Unbekannter Fehler'));
+            showErrorPopup(summary, { ...options, details: { ...(err?.details || {}), ...(options.details || {}) } });
+        }
 
-        async function apiJson(url, options) {
-            const res = await fetch(url, options);
-            if (!res.ok) {
-                const body = await res.text().catch(() => '');
-                throw new Error(`HTTP ${res.status} bei ${url}${body ? ': ' + body : ''}`);
+        function closeErrorPopup() {
+            document.getElementById('error-modal').classList.add('hidden');
+            errorRetryHandler = null;
+        }
+
+        async function retryErrorAction() {
+            const handler = errorRetryHandler;
+            closeErrorPopup();
+            if (handler) await handler();
+        }
+
+        async function copyErrorReport(btn) {
+            const original = btn.textContent;
+            try {
+                if (navigator.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(lastErrorReport);
+                } else {
+                    const ta = document.createElement('textarea');
+                    ta.value = lastErrorReport;
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand('copy');
+                    ta.remove();
+                }
+                btn.textContent = 'Kopiert ✓';
+            } catch (_) {
+                btn.textContent = 'Kopieren fehlgeschlagen';
             }
-            return res.json();
+            setTimeout(() => { btn.textContent = original; }, 1800);
+        }
+
+        window.addEventListener('error', ev => showErrorPopup(ev.message || 'Browser-Fehler', {
+            title: 'Fehler in der Oberfläche',
+            explanation: 'Im Browser ist ein unerwarteter Fehler aufgetreten. Der lokale Server und ein eventuell laufender Job sind davon nicht unbedingt betroffen.',
+            details: {
+                'Quelle': ev.filename || '',
+                'Zeile': ev.lineno ? `${ev.lineno}:${ev.colno || ''}` : '',
+                'Stack': ev.error?.stack || ''
+            }
+        }));
+        window.addEventListener('unhandledrejection', ev => {
+            const reason = ev.reason;
+            showErrorPopup(reason instanceof Error ? reason : String(reason || 'Netzwerk-/Promise-Fehler'), {
+                title: 'Unerwarteter Fehler',
+                details: { 'Stack': reason?.stack || '' }
+            });
+        });
+
+        async function apiJson(url, options = {}) {
+            const { timeoutMs = 15000, ...fetchOptions } = options || {};
+            const method = (fetchOptions.method || 'GET').toUpperCase();
+            const startedAt = Date.now();
+            let controller = null, timer = null, timedOut = false;
+            if (typeof AbortController !== 'undefined' && timeoutMs > 0) {
+                controller = new AbortController();
+                fetchOptions.signal = controller.signal;
+                timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+            }
+            const baseDetails = () => ({
+                'Endpunkt': `${method} ${url}`,
+                'Dauer': `${((Date.now() - startedAt) / 1000).toFixed(1)} s`,
+                'Browser online': navigator.onLine ? 'ja' : 'nein'
+            });
+            try {
+                const res = await fetch(url, fetchOptions);
+                if (!res.ok) {
+                    const body = await res.text().catch(() => '');
+                    let serverMsg = body;
+                    try {
+                        const parsed = JSON.parse(body);
+                        serverMsg = parsed.msg || parsed.error || body;
+                    } catch (_) { /* kein JSON: Rohtext verwenden */ }
+                    const err = new Error(`HTTP ${res.status} bei ${method} ${url}${serverMsg ? ': ' + serverMsg : ''}`);
+                    err.status = res.status;
+                    err.details = { ...baseDetails(), 'HTTP-Status': res.status, 'Serverantwort': body.slice(0, 2000) };
+                    throw err;
+                }
+                try {
+                    return await res.json();
+                } catch (parseErr) {
+                    const err = new Error(`Ungültige JSON-Antwort von ${method} ${url}: ${parseErr.message}`);
+                    err.details = { ...baseDetails(), 'Originalfehler': `${parseErr.name}: ${parseErr.message}` };
+                    throw err;
+                }
+            } catch (e) {
+                if (e.status || e.details) throw e;
+                const err = new Error(timedOut
+                    ? `Zeitüberschreitung nach ${Math.round(timeoutMs / 1000)} s bei ${method} ${url}: Der Server hat nicht geantwortet.`
+                    : `Netzwerkfehler bei ${method} ${url}: ${e.message || e}`);
+                err.details = {
+                    ...baseDetails(),
+                    'Fehlertyp': timedOut ? 'Timeout (keine Antwort)' : 'Verbindung fehlgeschlagen/abgebrochen',
+                    'Originalfehler': `${e.name || 'Error'}: ${e.message || e}`
+                };
+                throw err;
+            } finally {
+                if (timer) clearTimeout(timer);
+            }
         }
 
         function updateModeUi(mode) {
@@ -296,19 +500,19 @@
 
             if (currentWorkMode === 'agent') {
                 desc.textContent = 'Im Agent-Modus läuft Analyse, Schnitt, 9:16-Short, Thumbnail und YouTube-Entwurf – danach folgt die Vorschau.';
-                startBtn.textContent = 'Mit Agent starten';
+                if (!startInFlight) startBtn.textContent = 'Mit Agent starten';
                 manualRenderBtn.classList.add('hidden');
                 cpWrap.classList.remove('hidden');
                 reviewHead.textContent = 'Agent-Review: Vorschau, Shorts & Texte';
             } else if (currentWorkMode === 'mixed') {
                 desc.textContent = 'Im Modus Gemischt: Erst Analyse & Kandidaten prüfen, dann gezielt rendern und hochladen.';
-                startBtn.textContent = '1. Video analysieren';
+                if (!startInFlight) startBtn.textContent = '1. Video analysieren';
                 manualRenderBtn.classList.remove('hidden');
                 cpWrap.classList.add('hidden');
                 reviewHead.textContent = 'Gemischt-Review: Shorts wählen & rendern';
             } else {
                 desc.textContent = 'Im Modus Manuell: Du startest Analyse, Rendering und YouTube-Upload einzeln Schritt für Schritt.';
-                startBtn.textContent = '1. Transkribieren & Stellen finden';
+                if (!startInFlight) startBtn.textContent = '1. Transkribieren & Stellen finden';
                 manualRenderBtn.classList.remove('hidden');
                 cpWrap.classList.add('hidden');
                 reviewHead.textContent = 'Manueller Review: Kandidaten & Export';
@@ -324,7 +528,7 @@
                     body: JSON.stringify({ work_mode: currentWorkMode })
                 });
             } catch (e) {
-                showErrorPopup(e.message);
+                showErrorPopup(e);
             }
         }
 
@@ -351,7 +555,7 @@
 
                 document.getElementById('qr-modal').classList.remove('hidden');
             } catch (e) {
-                showErrorPopup('QR-Informationen konnten nicht geladen werden: ' + e.message);
+                showCaughtError('QR-Informationen konnten nicht geladen werden: ', e);
             }
         }
 
@@ -366,7 +570,7 @@
                 });
                 openQrModal();
             } catch (e) {
-                showErrorPopup('Netzwerk-Modus konnte nicht gespeichert werden: ' + e.message);
+                showCaughtError('Netzwerk-Modus konnte nicht gespeichert werden: ', e);
             }
         }
 
@@ -374,22 +578,252 @@
             if (!file) return;
             const ext = file.name.includes('.') ? file.name.substring(file.name.lastIndexOf('.')).toLowerCase() : '';
             const targetName = kind === 'logo' ? `logo${ext}` : kind === 'verse_template' ? `verse_template${ext}` : `thumb_template${ext}`;
-            const res = await fetch('/api/drop-file', { method: 'PUT', headers: { 'X-Filename': targetName }, body: file });
-            if (!res.ok) return showErrorPopup('Vorlagen-Upload fehlgeschlagen.');
-            const data = await res.json();
+            let data;
+            try {
+                const res = await fetch('/api/drop-file', { method: 'PUT', headers: { 'X-Filename': targetName }, body: file });
+                const body = await res.text().catch(() => '');
+                if (!res.ok) {
+                    const err = new Error(`Vorlagen-Upload fehlgeschlagen (HTTP ${res.status}).`);
+                    err.details = { 'Endpunkt': 'PUT /api/drop-file', 'Zieldatei': targetName, 'Dateigröße': formatFileSize(file.size), 'HTTP-Status': res.status, 'Serverantwort': body.slice(0, 1000) };
+                    return showErrorPopup(err);
+                }
+                data = JSON.parse(body);
+            } catch (e) {
+                return showCaughtError('Vorlagen-Upload fehlgeschlagen: ', e, {
+                    details: { 'Endpunkt': 'PUT /api/drop-file', 'Zieldatei': targetName, 'Dateigröße': formatFileSize(file.size) }
+                });
+            }
             if (kind === 'logo') document.getElementById('brand-logo-status').textContent = `Gespeichert: ${data.saved_as}`;
             if (kind === 'verse_template') document.getElementById('brand-verse-status').textContent = `Gespeichert: ${data.saved_as}`;
             if (kind === 'thumb_template') document.getElementById('brand-thumb-status').textContent = `Gespeichert: ${data.saved_as}`;
         }
 
-        async function ensureVideoUploaded() {
-            if (!uploadedVideoFile) throw new Error('Bitte zuerst eine Videodatei auswählen.');
+        function formatFileSize(bytes) {
+            if (!Number.isFinite(bytes)) return '';
+            if (bytes >= 1024 ** 3) return `${(bytes / (1024 ** 3)).toFixed(2).replace('.', ',')} GB`;
+            if (bytes >= 1024 ** 2) return `${Math.round(bytes / (1024 ** 2))} MB`;
+            return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+        }
+
+        function formatVideoTime(seconds) {
+            if (!Number.isFinite(seconds) || seconds < 0) return '';
+            const total = Math.round(seconds);
+            const h = Math.floor(total / 3600);
+            const m = Math.floor((total % 3600) / 60);
+            const s = total % 60;
+            return h > 0
+                ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+                : `${m}:${String(s).padStart(2, '0')}`;
+        }
+
+        function seekVideo(video, time) {
+            return new Promise((resolve, reject) => {
+                const timer = setTimeout(() => {
+                    cleanup();
+                    reject(new Error('seek-timeout'));
+                }, 5000);
+                const cleanup = () => {
+                    clearTimeout(timer);
+                    video.removeEventListener('seeked', onSeeked);
+                    video.removeEventListener('error', onError);
+                };
+                const onSeeked = () => { cleanup(); resolve(); };
+                const onError = () => { cleanup(); reject(new Error('seek-error')); };
+                video.addEventListener('seeked', onSeeked);
+                video.addEventListener('error', onError);
+                try {
+                    video.currentTime = time;
+                } catch (e) {
+                    cleanup();
+                    reject(e);
+                }
+            });
+        }
+
+        function captureVideoFrame(video) {
+            const width = video.videoWidth;
+            const height = video.videoHeight;
+            if (!width || !height) return null;
+            // Klein genug für eine schnelle Vorschau, groß genug zum Wiedererkennen.
+            const scale = Math.min(1, 640 / width);
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round(width * scale));
+            canvas.height = Math.max(1, Math.round(height * scale));
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return null;
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            return canvas.toDataURL('image/jpeg', 0.82);
+        }
+
+        async function buildVideoThumbnails(file, runId) {
+            const status = document.getElementById('video-preview-status');
+            const meta = document.getElementById('video-meta');
+            const img = document.getElementById('video-preview-img');
+            const placeholder = document.getElementById('video-preview-placeholder');
+            const placeholderText = document.getElementById('video-preview-placeholder-text');
+            const icon = document.getElementById('video-preview-icon');
+            const timeBadge = document.getElementById('video-preview-time');
+            const durationBadge = document.getElementById('video-preview-duration');
+            const filmstrip = document.getElementById('video-filmstrip');
+
+            if (videoPreviewObjectUrl) URL.revokeObjectURL(videoPreviewObjectUrl);
+            videoPreviewObjectUrl = URL.createObjectURL(file);
+            const objectUrl = videoPreviewObjectUrl;
+
+            status.classList.remove('hidden');
+            status.textContent = 'Vorschaubilder werden aus dem Video geholt …';
+            placeholderText.textContent = 'Vorschau lädt …';
+            icon.className = 'fa-solid fa-spinner fa-spin text-2xl text-indigo-400';
+
+            const video = document.createElement('video');
+            video.muted = true;
+            video.playsInline = true;
+            video.preload = 'metadata';
+            video.src = objectUrl;
+
+            try {
+                await new Promise((resolve, reject) => {
+                    const timer = setTimeout(() => reject(new Error('metadata-timeout')), 8000);
+                    video.addEventListener('loadedmetadata', () => { clearTimeout(timer); resolve(); }, { once: true });
+                    video.addEventListener('error', () => { clearTimeout(timer); reject(new Error('metadata-error')); }, { once: true });
+                });
+                if (runId !== videoPreviewRunId) return;
+
+                const duration = Number.isFinite(video.duration) ? video.duration : 0;
+                const resolution = video.videoWidth && video.videoHeight ? `${video.videoWidth} × ${video.videoHeight}` : '';
+                const ext = file.name.includes('.') ? file.name.substring(file.name.lastIndexOf('.') + 1).toUpperCase() : '';
+                meta.textContent = [formatFileSize(file.size), duration ? `${formatVideoTime(duration)} Min.` : '', resolution, ext]
+                    .filter(Boolean).join(' · ');
+                if (duration) {
+                    durationBadge.textContent = formatVideoTime(duration);
+                    durationBadge.classList.remove('hidden');
+                }
+
+                // Nicht ganz am Anfang (oft Schwarzbild/Titel), dazu zwei spätere Stellen
+                // zur Kontrolle, dass es wirklich die richtige Aufnahme ist.
+                const fractions = duration > 20 ? [0.05, 0.4, 0.75] : [0.1];
+                const frames = [];
+                for (const fraction of fractions) {
+                    if (runId !== videoPreviewRunId) return;
+                    const at = duration ? Math.min(Math.max(duration * fraction, 0.1), Math.max(duration - 0.1, 0.1)) : 0;
+                    try {
+                        await seekVideo(video, at);
+                        const dataUrl = captureVideoFrame(video);
+                        if (dataUrl) frames.push({ at, dataUrl });
+                    } catch (_) {
+                        // Einzelne Stelle nicht lesbar: mit den anderen weitermachen.
+                    }
+                }
+                if (runId !== videoPreviewRunId) return;
+                if (!frames.length) throw new Error('no-frame');
+
+                const showFrame = (frame, button) => {
+                    img.src = frame.dataUrl;
+                    img.classList.remove('hidden');
+                    placeholder.classList.add('hidden');
+                    timeBadge.textContent = `Bild bei ${formatVideoTime(frame.at)}`;
+                    timeBadge.classList.remove('hidden');
+                    filmstrip.querySelectorAll('button').forEach(b => b.classList.toggle('is-selected', b === button));
+                };
+
+                filmstrip.innerHTML = '';
+                frames.forEach((frame, index) => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'video-filmstrip-item' + (index === 0 ? ' is-selected' : '');
+                    btn.title = `Vorschaubild bei ${formatVideoTime(frame.at)} groß anzeigen`;
+                    btn.setAttribute('aria-label', btn.title);
+                    const thumb = document.createElement('img');
+                    thumb.src = frame.dataUrl;
+                    thumb.alt = '';
+                    const label = document.createElement('span');
+                    label.textContent = formatVideoTime(frame.at);
+                    btn.append(thumb, label);
+                    btn.addEventListener('click', ev => {
+                        ev.stopPropagation();
+                        showFrame(frame, btn);
+                    });
+                    filmstrip.appendChild(btn);
+                });
+                filmstrip.classList.toggle('hidden', frames.length < 2);
+                showFrame(frames[0], filmstrip.querySelector('button'));
+                status.textContent = frames.length > 1
+                    ? 'Das ist dein Video. Tippe unten auf ein Bild, um eine andere Stelle groß zu sehen.'
+                    : 'Das ist dein Video.';
+            } catch (_) {
+                if (runId !== videoPreviewRunId) return;
+                // Z. B. MKV/Codecs, die der Browser nicht dekodieren kann. Die lokale
+                // Verarbeitung über FFmpeg/Whisper ist davon nicht betroffen.
+                img.classList.add('hidden');
+                placeholder.classList.remove('hidden');
+                icon.className = 'fa-solid fa-film text-2xl text-indigo-400';
+                placeholderText.textContent = 'Kein Vorschaubild im Browser möglich';
+                status.textContent = 'Für dieses Format kann der Browser kein Bild zeigen – verarbeitet werden kann es trotzdem.';
+            } finally {
+                video.removeAttribute('src');
+                video.load();
+                if (objectUrl === videoPreviewObjectUrl) {
+                    URL.revokeObjectURL(objectUrl);
+                    videoPreviewObjectUrl = null;
+                }
+            }
+        }
+
+        function ensureVideoUploaded(onProgress) {
+            if (!uploadedVideoFile) return Promise.reject(new Error('Bitte zuerst eine Videodatei auswählen.'));
             const key = `${uploadedVideoFile.name}:${uploadedVideoFile.size}:${uploadedVideoFile.lastModified}`;
-            if (uploadedVideoKey === key) return;
+            if (uploadedVideoKey === key) {
+                if (onProgress) onProgress(100);
+                return Promise.resolve();
+            }
             const ext = uploadedVideoFile.name.includes('.') ? uploadedVideoFile.name.substring(uploadedVideoFile.name.lastIndexOf('.')) : '.mp4';
-            const res = await fetch(`/upload/${SID}/${encodeURIComponent('video' + ext)}`, { method: 'PUT', body: uploadedVideoFile });
-            if (!res.ok) throw new Error(`Upload fehlgeschlagen (${res.status})`);
-            uploadedVideoKey = key;
+            // XMLHttpRequest statt fetch, damit große Predigtdateien echten
+            // Upload-Fortschritt melden können statt scheinbar zu hängen.
+            return new Promise((resolve, reject) => {
+                const xhr = new XMLHttpRequest();
+                activeUploadXhr = xhr;
+                const uploadUrl = `/upload/${SID}/${encodeURIComponent('video' + ext)}`;
+                const startedAt = Date.now();
+                let lastLoaded = 0, lastTotal = uploadedVideoFile.size;
+                const uploadDetails = () => ({
+                    'Endpunkt': `PUT ${uploadUrl}`,
+                    'Dateiformat': ext,
+                    'Dateigröße': formatFileSize(uploadedVideoFile.size),
+                    'Übertragen': `${formatFileSize(lastLoaded)} von ${formatFileSize(lastTotal)} (${lastTotal ? Math.round((lastLoaded / lastTotal) * 100) : 0} %)`,
+                    'Dauer': `${((Date.now() - startedAt) / 1000).toFixed(1)} s`,
+                    'HTTP-Status': xhr.status || 'keine Antwort',
+                    'Browser online': navigator.onLine ? 'ja' : 'nein'
+                });
+                xhr.open('PUT', uploadUrl);
+                xhr.upload.addEventListener('progress', ev => {
+                    if (ev.lengthComputable && ev.total > 0) {
+                        lastLoaded = ev.loaded;
+                        lastTotal = ev.total;
+                        if (onProgress) onProgress(Math.round((ev.loaded / ev.total) * 100));
+                    }
+                });
+                xhr.addEventListener('load', () => {
+                    if (activeUploadXhr === xhr) activeUploadXhr = null;
+                    if (xhr.status >= 200 && xhr.status < 300) {
+                        uploadedVideoKey = key;
+                        if (onProgress) onProgress(100);
+                        resolve();
+                    } else {
+                        const err = new Error(`Video-Upload fehlgeschlagen (HTTP ${xhr.status}).`);
+                        err.status = xhr.status;
+                        err.details = { ...uploadDetails(), 'Serverantwort': String(xhr.responseText || '').slice(0, 1000) };
+                        reject(err);
+                    }
+                });
+                xhr.addEventListener('error', () => {
+                    if (activeUploadXhr === xhr) activeUploadXhr = null;
+                    const err = new Error('Video-Upload fehlgeschlagen: Verbindung zum lokalen Server verloren.');
+                    err.details = uploadDetails();
+                    reject(err);
+                });
+                xhr.addEventListener('abort', () => { if (activeUploadXhr === xhr) activeUploadXhr = null; reject(new Error('Upload abgebrochen.')); });
+                xhr.send(uploadedVideoFile);
+            });
         }
 
         function setSelectedVideo(file) {
@@ -399,8 +833,18 @@
             }
             uploadedVideoFile = file;
             uploadedVideoKey = null;
-            document.getElementById('video-filename').textContent = `${file.name} (${Math.round(file.size / (1024 * 1024))} MB)`;
-            document.getElementById('start-analysis-btn').disabled = false;
+            const runId = ++videoPreviewRunId;
+            document.getElementById('video-filename').textContent = file.name;
+            document.getElementById('video-meta').textContent = formatFileSize(file.size);
+            document.getElementById('video-preview-img').classList.add('hidden');
+            document.getElementById('video-preview-placeholder').classList.remove('hidden');
+            document.getElementById('video-preview-time').classList.add('hidden');
+            document.getElementById('video-preview-duration').classList.add('hidden');
+            document.getElementById('video-filmstrip').classList.add('hidden');
+            document.getElementById('video-filmstrip').innerHTML = '';
+            document.getElementById('video-change-hint').classList.remove('hidden');
+            document.getElementById('start-analysis-btn').disabled = startInFlight;
+            buildVideoThumbnails(file, runId);
         }
 
         function handleVideoSelect(ev) {
@@ -506,30 +950,364 @@
             document.getElementById('agent-preview-thumb').src = `/output/Sermon_Thumbnail_Custom.jpg?inline=1&t=${ts}`;
         }
 
-        function pollJob(jid, onDone) {
-            if (mainInterval) clearInterval(mainInterval);
+        const AGENT_STAGES = ['wake', 'upload', 'analyze', 'plan', 'render', 'finish'];
+        const AGENT_STAGE_SPEECH = {
+            wake: 'Gähn … ich bin wach! Gib mir kurz das Video.',
+            upload: 'Ich nehme das Video entgegen …',
+            analyze: 'Ich höre zu und schreibe mit …',
+            plan: 'Ich sortiere Bibelstellen, Highlights und Titelideen.',
+            render: 'Jetzt wird geschnitten – Langversion und Short entstehen.',
+            finish: 'Fast geschafft: Thumbnail und Vorschau kommen noch dazu.'
+        };
+
+        function setAgentStage(stage, speech, detail) {
+            const activeIndex = AGENT_STAGES.indexOf(stage);
+            document.querySelectorAll('#agent-stages li').forEach(li => {
+                const idx = AGENT_STAGES.indexOf(li.dataset.stage);
+                li.classList.toggle('is-done', activeIndex >= 0 && idx < activeIndex);
+                li.classList.toggle('is-active', idx === activeIndex);
+                if (idx === activeIndex) li.setAttribute('aria-current', 'step');
+                else li.removeAttribute('aria-current');
+                const icon = li.querySelector('.agent-stage-icon i');
+                if (icon && idx < activeIndex) icon.className = 'fa-solid fa-check';
+            });
+            if (speech) document.getElementById('agent-speech').textContent = speech;
+            if (detail) document.getElementById('agent-live-detail').textContent = detail;
+        }
+
+        function setAgentAvatar(state, badgeIcon) {
+            const avatar = document.getElementById('agent-avatar');
+            avatar.dataset.state = state;
+            if (badgeIcon) {
+                document.getElementById('agent-avatar-badge').innerHTML = `<i class="fa-solid ${badgeIcon}"></i>`;
+            }
+        }
+
+        function updateAgentElapsed(finished = false) {
+            if (!agentStartedAt) return;
+            const seconds = Math.max(0, Math.floor((Date.now() - agentStartedAt) / 1000));
+            const label = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+            const el = document.getElementById('agent-elapsed');
+            el.textContent = finished ? `Dauer ${label}` : `läuft seit ${label}`;
+            el.classList.remove('hidden');
+        }
+
+        function restoreStartButton() {
+            startInFlight = false;
+            const btn = document.getElementById('start-analysis-btn');
+            btn.disabled = !uploadedVideoFile;
+            btn.removeAttribute('aria-busy');
+            btn.classList.remove('is-starting');
+            updateModeUi(currentWorkMode);
+        }
+
+        // Läuft synchron beim Klick, noch vor Upload/Netzwerk: Der Nutzer sieht
+        // sofort, dass der Klick angekommen ist und der Agent aufwacht.
+        function beginStartFeedback(isAgent) {
+            if (startInFlight) return false;
+            startInFlight = true;
+            const btn = document.getElementById('start-analysis-btn');
+            btn.disabled = true;
+            btn.setAttribute('aria-busy', 'true');
+            btn.classList.add('is-starting');
+            btn.innerHTML = isAgent
+                ? '<i class="fa-solid fa-spinner fa-spin"></i> Agent wird geweckt …'
+                : '<i class="fa-solid fa-spinner fa-spin"></i> Wird gestartet …';
+
+            const progSec = document.getElementById('ai-progress-section');
+            document.getElementById('cancel-main-job-btn').classList.remove('hidden');
+            document.getElementById('dismiss-progress-btn').classList.add('hidden');
+            document.getElementById('ai-progress-bar').style.width = '0%';
+            document.getElementById('ai-status-percent').textContent = '0%';
+
+            if (isAgent) {
+                agentFeedbackActive = true;
+                agentStartedAt = Date.now();
+                if (agentElapsedTimer) clearInterval(agentElapsedTimer);
+                updateAgentElapsed();
+                agentElapsedTimer = setInterval(() => updateAgentElapsed(), 1000);
+                document.getElementById('agent-wake-panel').classList.remove('hidden');
+                document.getElementById('ai-status-title').textContent = 'Agent wird geweckt …';
+                setAgentAvatar('waking', 'fa-bell');
+                // Stage-Icons zurücksetzen (vorheriger Lauf kann Häkchen hinterlassen haben)
+                const stageIcons = { wake: 'fa-bell', upload: 'fa-cloud-arrow-up', analyze: 'fa-headphones', plan: 'fa-list-check', render: 'fa-scissors', finish: 'fa-image' };
+                document.querySelectorAll('#agent-stages li').forEach(li => {
+                    const icon = li.querySelector('.agent-stage-icon i');
+                    if (icon) icon.className = `fa-solid ${stageIcons[li.dataset.stage] || 'fa-circle'}`;
+                });
+                setAgentStage('wake', AGENT_STAGE_SPEECH.wake, 'Dein Klick ist angekommen.');
+                progSec.classList.remove('hidden');
+                lastScrolledSectionId = null;
+                scrollToSectionWithMargin(progSec);
+            } else {
+                agentFeedbackActive = false;
+                document.getElementById('agent-wake-panel').classList.add('hidden');
+                document.getElementById('agent-elapsed').classList.add('hidden');
+                document.getElementById('ai-status-title').textContent = 'Wird gestartet …';
+                progSec.classList.remove('hidden');
+                lastScrolledSectionId = null;
+                scrollToSectionWithMargin(progSec);
+            }
+            return true;
+        }
+
+        function handleAgentUploadProgress(pct) {
+            if (!agentFeedbackActive) return;
+            setAgentAvatar('working', 'fa-cloud-arrow-up');
+            document.getElementById('ai-status-title').textContent = 'Agent ist wach';
+            setAgentStage(
+                'upload',
+                pct >= 100 ? 'Video ist da – jetzt höre ich mir die Predigt an.' : `Ich nehme das Video entgegen – ${pct} % sind schon da.`,
+                pct >= 100 ? 'Upload abgeschlossen.' : `Video-Upload: ${pct} %`
+            );
+            // Upload ist nur der Anfang des Gesamtlaufs (Backend startet bei ca. 5 %).
+            const overall = Math.round(pct * 0.05);
+            document.getElementById('ai-progress-bar').style.width = overall + '%';
+            document.getElementById('ai-status-percent').textContent = overall + '%';
+        }
+
+        function updateAgentFromJob(data) {
+            if (!agentFeedbackActive) return;
+            const pct = Math.round(data.pct || 0);
+            // Stufen an die echten Prozentbereiche aus run_agent_workflow_job koppeln:
+            // Analyse 5–42, Plan/Titel 42–45, Rendern 45–88, Thumbnail 90–98.
+            const stage = pct < 42 ? 'analyze' : pct < 45 ? 'plan' : pct < 88 ? 'render' : 'finish';
+            setAgentAvatar('working', 'fa-gear');
+            setAgentStage(stage, AGENT_STAGE_SPEECH[stage], data.msg || 'Der Agent arbeitet …');
+        }
+
+        function finishAgentFeedback(state, detail) {
+            if (agentElapsedTimer) { clearInterval(agentElapsedTimer); agentElapsedTimer = null; }
+            updateAgentElapsed(true);
+            document.getElementById('cancel-main-job-btn').classList.add('hidden');
+            document.getElementById('dismiss-progress-btn').classList.remove('hidden');
+            if (state === 'done') {
+                document.getElementById('ai-status-title').textContent = 'Agent ist fertig';
+                document.getElementById('ai-progress-bar').style.width = '100%';
+                document.getElementById('ai-status-percent').textContent = '100%';
+                setAgentAvatar('done', 'fa-check');
+                setAgentStage('finish', 'Fertig! Schau dir die Vorschau in Ruhe an.', detail || 'Langversion, Short und Thumbnail sind bereit.');
+                document.querySelectorAll('#agent-stages li').forEach(li => {
+                    li.classList.add('is-done');
+                    li.classList.remove('is-active');
+                    const icon = li.querySelector('.agent-stage-icon i');
+                    if (icon) icon.className = 'fa-solid fa-check';
+                });
+            } else if (state === 'cancelled') {
+                document.getElementById('ai-status-title').textContent = 'Agent-Lauf abgebrochen';
+                setAgentAvatar('cancelled', 'fa-moon');
+                document.getElementById('agent-speech').textContent = 'Okay, ich lege mich wieder hin. Du kannst mich jederzeit neu wecken.';
+                if (detail) document.getElementById('agent-live-detail').textContent = detail;
+            } else {
+                document.getElementById('ai-status-title').textContent = 'Da ist etwas schiefgegangen';
+                setAgentAvatar('error', 'fa-triangle-exclamation');
+                document.getElementById('agent-speech').textContent = 'Oh je, da bin ich gestolpert. Die Fehlermeldung hilft beim Weiterkommen.';
+                if (detail) document.getElementById('agent-live-detail').textContent = detail;
+            }
+            agentFeedbackActive = false;
+            restoreStartButton();
+        }
+
+        function dismissProgress() {
+            document.getElementById('ai-progress-section').classList.add('hidden');
+        }
+
+        function pollJob(jid, onDone, options = {}) {
+            // Sequenzielles Polling mit Wiederholungen statt setInterval:
+            // Vorher beendete EIN fehlgeschlagener Status-Abruf (Server kurz
+            // ausgelastet, WLAN-Wackler, Handy-Browser im Hintergrund) die
+            // ganze Anzeige mit „Verbindung verloren“, obwohl der Job im
+            // Backend meist weiterlief. Jetzt wird erst mehrfach erneut
+            // angeklopft, und erst danach gibt es einen erklärenden Dialog
+            // mit der Möglichkeit, die Verbindung zum selben Job fortzusetzen.
+            const generation = ++pollGeneration;
+            if (mainInterval) clearTimeout(mainInterval);
+            mainInterval = null;
             const progSec = document.getElementById('ai-progress-section');
             progSec.classList.remove('hidden');
+            if (!options.agent) {
+                document.getElementById('agent-wake-panel').classList.add('hidden');
+                document.getElementById('agent-elapsed').classList.add('hidden');
+                document.getElementById('cancel-main-job-btn').classList.remove('hidden');
+                document.getElementById('dismiss-progress-btn').classList.add('hidden');
+            }
             scrollToSectionWithMargin(progSec);
-            mainInterval = setInterval(async () => {
+
+            const MAX_RETRIES = 12;
+            let failures = 0;
+            let lastKnown = null;
+            let lastSuccessAt = null;
+            const pollStartedAt = Date.now();
+            const isCurrent = () => generation === pollGeneration;
+            const schedule = delay => { if (isCurrent()) mainInterval = setTimeout(tick, delay); };
+
+            const resumePolling = () => {
+                progSec.classList.remove('hidden');
+                document.getElementById('cancel-main-job-btn').classList.remove('hidden');
+                document.getElementById('dismiss-progress-btn').classList.add('hidden');
+                startInFlight = true;
+                const btn = document.getElementById('start-analysis-btn');
+                btn.disabled = true;
+                btn.setAttribute('aria-busy', 'true');
+                btn.classList.add('is-starting');
+                btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Verbindung wird wiederhergestellt …';
+                if (options.agent) {
+                    agentFeedbackActive = true;
+                    if (!agentStartedAt) agentStartedAt = Date.now();
+                    if (agentElapsedTimer) clearInterval(agentElapsedTimer);
+                    updateAgentElapsed();
+                    agentElapsedTimer = setInterval(() => updateAgentElapsed(), 1000);
+                    document.getElementById('agent-wake-panel').classList.remove('hidden');
+                    setAgentAvatar('working', 'fa-gear');
+                    document.getElementById('agent-speech').textContent = 'Ich klopfe noch mal an und schaue, wie weit der Job ist …';
+                }
+                pollJob(jid, onDone, options);
+            };
+
+            const showConnectionError = async (err) => {
+                // Unterscheiden: Server komplett weg oder nur Job unbekannt?
+                let probeText, probeOk = false;
                 try {
-                    const data = await apiJson(`/status/${jid}`);
-                    document.getElementById('ai-status-title').textContent = data.msg || '...';
+                    await apiJson('/api/ping', { timeoutMs: 3000 });
+                    probeOk = true;
+                    probeText = 'erfolgreich – Server antwortet wieder/noch';
+                } catch (probeErr) {
+                    probeText = `fehlgeschlagen (${probeErr.message})`;
+                }
+                if (!isCurrent()) return;
+
+                const jobUnknown = err.status === 404;
+                if (options.agent) {
+                    finishAgentFeedback('error', jobUnknown
+                        ? 'Der Server kennt diesen Job nicht mehr.'
+                        : 'Verbindung zum Server verloren.');
+                } else {
+                    document.getElementById('ai-status-title').textContent = 'Verbindung zum Server verloren';
+                    document.getElementById('cancel-main-job-btn').classList.add('hidden');
+                    document.getElementById('dismiss-progress-btn').classList.remove('hidden');
+                    if (startInFlight) restoreStartButton();
+                }
+
+                const lastText = lastKnown
+                    ? `${Math.round(lastKnown.pct || 0)} % – ${String(lastKnown.msg || '').slice(0, 200)}`
+                    : 'noch kein Status empfangen';
+                showErrorPopup(
+                    jobUnknown
+                        ? 'Der Server kennt diesen Job nicht mehr.'
+                        : 'Verbindung zum lokalen PreachCut-Server verloren.',
+                    {
+                        title: 'Verbindung zum Server abgebrochen',
+                        explanation: jobUnknown
+                            ? 'Der Server antwortet zwar, hat aber keinen Eintrag mehr zu diesem Job. Laufende Jobs liegen nur im Arbeitsspeicher: Wurde PreachCut neu gestartet oder das Terminal-Fenster geschlossen, ist der Job weg und muss neu gestartet werden. Bereits fertige Dateien im output-Ordner bleiben erhalten.'
+                            : (probeOk
+                                ? 'Der Server selbst antwortet inzwischen wieder, aber der Job-Status konnte nicht abgerufen werden. Der Job kann im Hintergrund weiterlaufen – mit „Verbindung fortsetzen“ fragst du denselben Job erneut ab, ohne ihn neu zu starten.'
+                                : 'Auch ein anschließender Lebenszeichen-Test (/api/ping) ist fehlgeschlagen. Wahrscheinlich läuft der PreachCut-Server nicht mehr (Terminal geschlossen, abgestürzt, Rechner im Ruhezustand) oder – bei Handy-Zugriff – PC und Handy sind nicht mehr im selben WLAN. Starte PreachCut ggf. neu und versuche es dann mit „Verbindung fortsetzen“; meldet der Server den Job als unbekannt, muss der Lauf neu gestartet werden.'),
+                        hints: [
+                            'Läuft das Terminal-Fenster mit PreachCut noch? Steht dort eine Fehlermeldung oder [HTTP]/[Job]-Zeile zum Abbruchzeitpunkt?',
+                            'Im Projektordner in logs/preachcut-errors.log schauen – dort stehen Zeitpunkt, Endpunkt und Ursache der letzten Fehler.',
+                            'Bei Handy-Zugriff: Sind Handy und PC im selben WLAN und ist der Heimnetz-Zugriff noch aktiv?',
+                            'Seite nicht neu laden, bevor du „Verbindung fortsetzen“ probiert hast – sonst geht die Job-ID verloren.'
+                        ],
+                        details: {
+                            'Job-ID': jid,
+                            'Status-Endpunkt': `GET /status/${jid}`,
+                            'Fehlgeschlagene Versuche': jobUnknown ? '1 (Job unbekannt, Wiederholen zwecklos)' : `${failures} von ${MAX_RETRIES}`,
+                            'Letzter bekannter Stand': lastText,
+                            'Letzter erfolgreicher Status': lastSuccessAt ? new Date(lastSuccessAt).toLocaleTimeString('de-DE') : 'nie',
+                            'Polling lief seit': `${Math.round((Date.now() - pollStartedAt) / 1000)} s`,
+                            'Lebenszeichen-Test /api/ping': probeText,
+                            ...(err.details || {}),
+                            'Originalfehler': err.message
+                        },
+                        onRetry: resumePolling,
+                        retryLabel: 'Verbindung fortsetzen'
+                    }
+                );
+            };
+
+            const tick = async () => {
+                if (!isCurrent()) return;
+                try {
+                    const data = await apiJson(`/status/${jid}`, { timeoutMs: 5000 });
+                    if (!isCurrent()) return;
+                    const wasReconnecting = failures > 0;
+                    failures = 0;
+                    lastKnown = data;
+                    lastSuccessAt = Date.now();
                     const pct = Math.round(data.pct || 0);
                     document.getElementById('ai-progress-bar').style.width = pct + '%';
                     document.getElementById('ai-status-percent').textContent = pct + '%';
-                    if (data.state === 'done' || data.state === 'error' || data.state === 'cancelled') {
-                        clearInterval(mainInterval); mainInterval = null;
-                        progSec.classList.add('hidden');
-                        if (data.state === 'error') showErrorPopup(data.msg || 'Unbekannter Fehler im Backend.');
-                        else if (data.log) showErrorPopup(data.log);
-                        if (onDone) onDone(data);
+                    if (options.agent) {
+                        document.getElementById('ai-status-title').textContent = 'Agent arbeitet';
+                        updateAgentFromJob(data);
+                        if (wasReconnecting) {
+                            document.getElementById('agent-live-detail').textContent =
+                                `${data.msg || 'Der Agent arbeitet …'} (Verbindung war kurz weg und ist wieder da.)`;
+                        }
+                    } else {
+                        document.getElementById('ai-status-title').textContent = data.msg || '...';
                     }
+                    if (data.state === 'done' || data.state === 'error' || data.state === 'cancelled') {
+                        mainInterval = null;
+                        if (options.agent) {
+                            // Erfolg/Abbruch sichtbar stehen lassen statt sofort wegzublenden.
+                            finishAgentFeedback(data.state, data.msg);
+                        } else {
+                            progSec.classList.add('hidden');
+                            if (startInFlight) restoreStartButton();
+                        }
+                        if (data.state === 'error') {
+                            const fullMsg = String(data.msg || 'Unbekannter Fehler im Backend.');
+                            showErrorPopup(fullMsg.split('\n').filter(Boolean).slice(-1)[0] || fullMsg, {
+                                title: 'Fehler im Backend',
+                                explanation: 'Der Job wurde vom Server mit einem Fehler beendet. Die vollständige Meldung steht unten und zusätzlich im Terminal sowie in logs/preachcut-errors.log.',
+                                hints: [
+                                    'Bericht kopieren und zusammen mit der letzten Meldung aus logs/preachcut-errors.log zum Debuggen verwenden.',
+                                    'Prüfen, ob die Videodatei vollständig hochgeladen wurde und ob im output-Ordner schon Teilergebnisse liegen.'
+                                ],
+                                details: {
+                                    'Job-ID': jid,
+                                    'Fortschritt beim Fehler': pct + ' %',
+                                    'Fehler-Log': data.error_log || 'logs/preachcut-errors.log',
+                                    'Vollständige Servermeldung': fullMsg.slice(0, 4000)
+                                }
+                            });
+                        } else if (data.log) {
+                            showErrorPopup(data.log, {
+                                title: 'Hinweis aus dem Backend',
+                                details: { 'Job-ID': jid, 'Fortschritt': pct + ' %' }
+                            });
+                        }
+                        if (onDone) onDone(data);
+                        return;
+                    }
+                    schedule(900);
                 } catch (e) {
-                    clearInterval(mainInterval); mainInterval = null;
-                    showErrorPopup('Verbindung zum Server verloren (möglicherweise im Terminal abgestürzt).');
+                    if (!isCurrent()) return;
+                    failures += 1;
+                    // 404 = Job unbekannt (Server-Neustart): Wiederholen hilft nicht.
+                    if (e.status !== 404 && failures <= MAX_RETRIES) {
+                        const delay = Math.min(1000 + failures * 500, 5000);
+                        const lastText = lastKnown
+                            ? `Letzter bekannter Stand: ${Math.round(lastKnown.pct || 0)} % – ${String(lastKnown.msg || '').slice(0, 120)}`
+                            : 'Noch kein Status empfangen.';
+                        if (options.agent) {
+                            document.getElementById('ai-status-title').textContent = 'Verbindung wackelt …';
+                            document.getElementById('agent-speech').textContent =
+                                `Verbindung wackelt – ich klopfe noch mal an (Versuch ${failures}/${MAX_RETRIES}).`;
+                            document.getElementById('agent-live-detail').textContent = `${lastText} Fehler: ${e.message}`;
+                        } else {
+                            document.getElementById('ai-status-title').textContent =
+                                `Verbindung wackelt – neuer Versuch ${failures}/${MAX_RETRIES} …`;
+                        }
+                        schedule(delay);
+                        return;
+                    }
+                    mainInterval = null;
+                    await showConnectionError(e);
                 }
-            }, 900);
+            };
+            tick();
         }
 
         async function startSelectedMode() {
@@ -539,9 +1317,11 @@
 
         async function runAnalyzeOnly() {
             if (!uploadedVideoFile) return;
+            if (!beginStartFeedback(false)) return;
             try {
-                lastScrolledSectionId = null;
-                await ensureVideoUploaded();
+                await ensureVideoUploaded(pct => {
+                    document.getElementById('ai-status-title').textContent = pct >= 100 ? 'Video ist da – Analyse startet …' : `Video wird hochgeladen … ${pct} %`;
+                });
                 const jid = SID + '_analyze';
                 currentMainJobId = jid;
                 await apiJson('/analyze', {
@@ -553,6 +1333,7 @@
                         custom_tags: document.getElementById('custom-tags-input').value.trim()
                     })
                 });
+                if (!startInFlight) return; // während des Starts abgebrochen
                 pollJob(jid, data => {
                     if (data.state !== 'done') return;
                     const plan = data.session_plan || {};
@@ -564,7 +1345,9 @@
                     scrollToSectionWithMargin(card);
                 });
             } catch (e) {
-                showErrorPopup(e.message);
+                document.getElementById('ai-progress-section').classList.add('hidden');
+                restoreStartButton();
+                if (e.message !== 'Upload abgebrochen.') showErrorPopup(e);
             }
         }
 
@@ -588,15 +1371,16 @@
                     scrollToSectionWithMargin(card);
                 });
             } catch (e) {
-                showErrorPopup(e.message);
+                showErrorPopup(e);
             }
         }
 
         async function runFullAgentMode() {
             if (!uploadedVideoFile) return;
+            if (!beginStartFeedback(true)) return;
             try {
-                lastScrolledSectionId = null;
-                await ensureVideoUploaded();
+                await ensureVideoUploaded(handleAgentUploadProgress);
+                setAgentStage('analyze', AGENT_STAGE_SPEECH.analyze, 'Agentenlauf wird gestartet …');
                 const jid = SID + '_agent';
                 currentMainJobId = jid;
                 await apiJson('/agent-run', {
@@ -609,6 +1393,7 @@
                         pause_for_checkpoints: document.getElementById('agent-checkpoints-toggle').checked
                     })
                 });
+                if (!agentFeedbackActive) return; // während des Starts abgebrochen
                 pollJob(jid, data => {
                     if (data.state !== 'done') return;
                     const plan = data.session_plan || {};
@@ -621,9 +1406,14 @@
                     const card = document.getElementById('agent-result-card');
                     card.classList.remove('hidden');
                     scrollToSectionWithMargin(card);
-                });
+                }, { agent: true });
             } catch (e) {
-                showErrorPopup(e.message);
+                if (e.message === 'Upload abgebrochen.') {
+                    finishAgentFeedback('cancelled', 'Upload abgebrochen.');
+                } else {
+                    finishAgentFeedback('error', e.message);
+                    showErrorPopup(e);
+                }
             }
         }
 
@@ -643,7 +1433,7 @@
                     document.getElementById('agent-preview-short-video').src = `/output/Sermon_Highlight_Short_9x16.mp4?t=${Date.now()}`;
                 });
             } catch (e) {
-                showErrorPopup(e.message);
+                showErrorPopup(e);
             }
         }
 
@@ -674,15 +1464,28 @@
                     if (data.youtube_url) alert('Hochgeladen: ' + data.youtube_url);
                 });
             } catch (e) {
-                showErrorPopup(e.message);
+                showErrorPopup(e);
             }
         }
 
         async function cancelMainJob() {
-            if (mainInterval) clearInterval(mainInterval);
+            pollGeneration += 1; // laufende/wartende Status-Abfragen entwerten
+            if (mainInterval) clearTimeout(mainInterval);
             mainInterval = null;
+            const wasAgent = agentFeedbackActive;
+            if (activeUploadXhr) {
+                // Der Abbruch meldet sich über ensureVideoUploaded zurück und
+                // setzt dort den passenden Endzustand (Agent schläft wieder).
+                activeUploadXhr.abort();
+                return;
+            }
             if (currentMainJobId) await fetch(`/cancel/${currentMainJobId}`, { method: 'POST' }).catch(() => {});
-            document.getElementById('ai-progress-section').classList.add('hidden');
+            if (wasAgent) {
+                finishAgentFeedback('cancelled', 'Von dir abgebrochen.');
+            } else {
+                document.getElementById('ai-progress-section').classList.add('hidden');
+                if (startInFlight) restoreStartButton();
+            }
         }
 
         async function openSettingsDrawer() {
@@ -697,7 +1500,7 @@
                 document.getElementById('brand-verse-status').textContent = brand.verse_template_file ? `Aktiv: ${brand.verse_template_file}` : 'Keine Vorlage hinterlegt';
                 document.getElementById('brand-thumb-status').textContent = brand.thumbnail_template_file ? `Aktiv: ${brand.thumbnail_template_file}` : 'Keine Vorlage hinterlegt';
             } catch (e) {
-                showErrorPopup(e.message);
+                showErrorPopup(e);
             }
         }
 
@@ -716,7 +1519,7 @@
                 });
                 document.getElementById('settings-panel').classList.add('hidden');
             } catch (e) {
-                showErrorPopup(e.message);
+                showErrorPopup(e);
             }
         }
 
@@ -728,7 +1531,7 @@
                     body: JSON.stringify({ agent_pause_for_checkpoints: document.getElementById('agent-checkpoints-toggle').checked })
                 });
             } catch (e) {
-                showErrorPopup(e.message);
+                showErrorPopup(e);
             }
         }
 
@@ -794,7 +1597,7 @@
                 updateModeUi(st.work_mode || 'agent');
                 checkModelsStatus();
             } catch (e) {
-                showErrorPopup('Startdaten konnten nicht geladen werden: ' + e.message);
+                showCaughtError('Startdaten konnten nicht geladen werden: ', e);
             }
         }
         loadInitial();

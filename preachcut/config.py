@@ -4,6 +4,10 @@ import json
 import re
 import smtplib
 import socket
+import sys
+import threading
+import traceback
+from datetime import datetime
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -16,6 +20,8 @@ MODELS_DIR = BASE / "models"
 PACKAGES_DIR = BASE / "pakete"
 VENV, WORK, OUT = BASE / ".venv", BASE / "work", BASE / "output"
 LANG_DIR = BASE / "languages"
+LOG_DIR = BASE / "logs"
+ERROR_LOG_FILE = LOG_DIR / "preachcut-errors.log"
 DEFAULT_PORT = 8766
 
 SETTINGS_FILE = CONFIG_DIR / "settings.json"
@@ -178,12 +184,42 @@ def get_lan_ip():
 
 
 def ensure_dirs():
-    for folder in (SETUP_DIR, CONFIG_DIR, BRAND_DIR, WORK, OUT, LANG_DIR, MODELS_DIR):
+    for folder in (SETUP_DIR, CONFIG_DIR, BRAND_DIR, WORK, OUT, LANG_DIR, MODELS_DIR, LOG_DIR):
         folder.mkdir(parents=True, exist_ok=True)
     if not SETTINGS_FILE.exists():
         SETTINGS_FILE.write_text(json.dumps(DEFAULT_SETTINGS, ensure_ascii=False, indent=2), encoding="utf-8")
     if not BRAND_FILE.exists():
         BRAND_FILE.write_text(json.dumps(DEFAULT_BRAND, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+_ERROR_LOG_LOCK = threading.Lock()
+
+
+def log_error(context, exc=None, detail=None):
+    """Schreibt einen Fehler ins Terminal UND in logs/preachcut-errors.log.
+
+    Vorher landeten viele Fehler nur (oder gar nicht) im Terminal, sodass nach
+    dem Schließen des Fensters nichts mehr zum Debuggen übrig war. Die Logdatei
+    bleibt bestehen und kann z. B. zusammen mit dem Fehlerdialog kopiert werden.
+    Gibt den relativen Pfad der Logdatei zurück.
+    """
+    if detail is None and exc is not None:
+        detail = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)).strip()
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    header = f"[{timestamp}] [FEHLER] {context}"
+    body = f"{header}\n{detail or '(keine weiteren Details)'}\n---\n"
+    try:
+        print(body, file=sys.stderr, flush=True)
+    except Exception:
+        pass
+    try:
+        with _ERROR_LOG_LOCK:
+            LOG_DIR.mkdir(parents=True, exist_ok=True)
+            with open(ERROR_LOG_FILE, "a", encoding="utf-8") as fh:
+                fh.write(body)
+    except Exception:
+        pass
+    return "logs/preachcut-errors.log"
 
 
 def deep_merge(base_dict, override_dict):
