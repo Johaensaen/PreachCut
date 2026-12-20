@@ -149,6 +149,9 @@ def generate_custom_thumbnail_job(p):
             tpl_path = d / Path(p["template_file"]).name
         elif brand.get("thumbnail_template_file") and (BASE / brand["thumbnail_template_file"]).exists():
             tpl_path = BASE / brand["thumbnail_template_file"]
+        if tpl_path is None:
+            from .library import active_element_path
+            tpl_path = active_element_path("thumbnail")
         out_custom = OUT / "Sermon_Thumbnail_Custom.jpg"
         plan = load_session_plan(sid)
         first_ref = next((seg.get("ref") for seg in (plan.get("segments") or [])

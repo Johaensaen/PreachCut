@@ -916,7 +916,12 @@ def append_endcard(video_path, kind, duration, job=None, work_dir=None):
     try:
         card_img = work / f"endcard_{kind}.jpg"
         work.mkdir(parents=True, exist_ok=True)
-        render_endcard_image(kind, card_img)
+        from .library import active_element_path
+        saved = active_element_path(f"endcard_{kind}")
+        if saved:
+            shutil.copy(str(saved), str(card_img))
+        else:
+            render_endcard_image(kind, card_img)
         return _attach_card(video_path, card_img, duration, work, position="end", fade="in")
     except Exception:
         return False
@@ -930,7 +935,12 @@ def prepend_intro_card(video_path, title, job=None, work_dir=None):
     try:
         card_img = work / "intro_card.jpg"
         work.mkdir(parents=True, exist_ok=True)
-        render_intro_card_image(title, card_img)
+        from .library import active_element_path
+        saved = active_element_path("intro")
+        if saved:
+            shutil.copy(str(saved), str(card_img))
+        else:
+            render_intro_card_image(title, card_img)
         return _attach_card(video_path, card_img, INTRO_CARD_DURATION, work,
                             position="start", fade="out")
     except Exception:

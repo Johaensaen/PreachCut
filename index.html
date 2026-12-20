@@ -99,6 +99,43 @@
                 <h2 class="text-lg font-bold text-white">Einstellungen, Branding & Vorlagen</h2>
                 <button onclick="document.getElementById('settings-panel').classList.add('hidden')" class="text-xs text-slate-400 hover:text-white">Schließen</button>
             </div>
+            <div class="border border-indigo-500/30 bg-indigo-500/5 rounded-2xl p-4 space-y-3">
+                <div>
+                    <h3 class="text-sm font-bold text-white">✨ Branding-Assistent</h3>
+                    <p class="text-xs text-slate-400">Webseite und/oder Instagram angeben oder Flyer als Referenz anhängen – PreachCut erkennt Farben, Gemeindename und Logo und macht drei Vorschläge. Übernommen wird erst per Klick. Eigene Vorlagen kannst du unten weiterhin direkt hochladen.</p>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 mb-1">Gemeinde-Webseite</label>
+                        <input type="url" id="brand-website" placeholder="https://meine-gemeinde.de" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 mb-1">Instagram (Name oder Link)</label>
+                        <input type="text" id="brand-instagram" placeholder="@meinegemeinde" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 mb-1">Referenzen: Flyer, Plakate (.png/.jpg/.pdf/.docx)</label>
+                        <input type="file" id="brand-references" multiple accept=".png,.jpg,.jpeg,.webp,.pdf,.docx" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs">
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-3">
+                    <button type="button" id="brand-detect-btn" onclick="detectBranding()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">Branding erkennen &amp; Vorschläge erstellen</button>
+                    <p id="brand-detect-status" class="text-[11px] text-slate-400"></p>
+                </div>
+                <div id="brand-proposals" class="grid grid-cols-1 sm:grid-cols-3 gap-4"></div>
+            </div>
+            <div class="border border-slate-800 rounded-2xl p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h3 class="text-sm font-bold text-white">🗂️ Element-Bibliothek</h3>
+                        <p class="text-xs text-slate-400">Gespeicherte Titelkarten, Endcards, Thumbnails und Brandings. Als <strong class="text-slate-200">Standard</strong> festgelegt, wird genau dieses Element bei jedem Rendern wiederverwendet statt neu erstellt. Ohne Standard wird frisch generiert – so kannst du jederzeit Neues ausprobieren und vergleichen.</p>
+                    </div>
+                    <button type="button" onclick="loadLibrary()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl shrink-0">Aktualisieren</button>
+                </div>
+                <div id="library-suggestions" class="space-y-1.5"></div>
+                <div id="library-list" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4"></div>
+                <p id="library-empty" class="text-xs text-slate-500 hidden">Noch keine Elemente gespeichert. Nach einem gelungenen Lauf in der Review auf „Elemente speichern“ klicken oder einen Branding-Vorschlag oben speichern.</p>
+            </div>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
                     <label class="block text-xs font-bold text-slate-400 mb-1">Gemeinde-Logo (.png/.jpg)</label>
@@ -201,6 +238,11 @@
                 </div>
             </div>
             <span id="model-setup-pct" class="text-xs font-bold text-indigo-300"></span>
+        </section>
+
+        <section id="branding-hint" class="hidden glass-panel rounded-2xl p-4 border border-indigo-500/30 flex flex-wrap items-center justify-between gap-3">
+            <p class="text-xs text-slate-200"><strong class="text-white">Noch kein Gemeinde-Branding eingerichtet.</strong> Webseite, Instagram oder einen Flyer angeben – PreachCut erkennt Farben, Name und Logo und macht Vorschläge für Titelkarte, Thumbnail und Shorts.</p>
+            <button type="button" onclick="openBrandingAssistant()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shrink-0">Branding einrichten</button>
         </section>
 
         <!-- 1. Upload -->
@@ -331,6 +373,10 @@
             <div id="qc-report-wrap" class="space-y-2 hidden">
                 <h3 class="text-xs font-bold uppercase text-slate-300">Qualitäts-Check vor dem Upload</h3>
                 <div id="qc-report-list" class="space-y-1.5"></div>
+                <div class="flex flex-wrap items-center gap-3 pt-1">
+                    <button type="button" id="save-elements-btn" onclick="saveCurrentElements()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">🗂️ Elemente dieses Laufs speichern</button>
+                    <p id="save-elements-status" class="text-[11px] text-slate-400">Titelkarte, Endcards und gewähltes Thumbnail in die Bibliothek übernehmen.</p>
+                </div>
             </div>
 
             <div id="agent-upload-box" class="grid grid-cols-1 md:grid-cols-3 gap-4 scroll-anchor">
@@ -632,6 +678,223 @@
             } catch (e) {
                 showCaughtError('Netzwerk-Modus konnte nicht gespeichert werden: ', e);
             }
+        }
+
+
+        let lastBrandingDetected = null;
+
+        function openBrandingAssistant() {
+            const panel = document.getElementById('settings-panel');
+            panel.classList.remove('hidden');
+            panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            document.getElementById('brand-website').focus();
+        }
+
+        async function detectBranding() {
+            const btn = document.getElementById('brand-detect-btn');
+            const status = document.getElementById('brand-detect-status');
+            const website = document.getElementById('brand-website').value.trim();
+            const instagram = document.getElementById('brand-instagram').value.trim();
+            const files = [...document.getElementById('brand-references').files];
+            if (!website && !instagram && !files.length) {
+                status.textContent = 'Bitte Webseite, Instagram oder mindestens eine Referenzdatei angeben.';
+                return;
+            }
+            btn.disabled = true;
+            btn.textContent = 'Erkenne Branding …';
+            status.textContent = files.length ? 'Referenzen werden hochgeladen …' : 'Quellen werden ausgewertet …';
+            try {
+                const referenceFiles = [];
+                for (const file of files) {
+                    const name = 'reference_' + file.name.replace(/[^\w.\-]/g, '_');
+                    const res = await fetch('/api/drop-file', { method: 'PUT', headers: { 'X-Filename': name }, body: file });
+                    if (!res.ok) throw new Error(`Upload von ${file.name} fehlgeschlagen (HTTP ${res.status}).`);
+                    referenceFiles.push(name);
+                }
+                status.textContent = 'Webseite/Instagram/Referenzen werden ausgewertet …';
+                const data = await apiJson('/api/branding-detect', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ website, instagram, reference_files: referenceFiles }),
+                    timeoutMs: 90000
+                });
+                lastBrandingDetected = data.detected;
+                renderBrandingProposals(data.detected);
+                const bits = [];
+                if (data.detected.church_name) bits.push(`Name: ${data.detected.church_name}`);
+                if (data.detected.logo_candidate) bits.push('Logo gefunden');
+                if (data.detected.instagram_url && !instagram) bits.push('Instagram-Link gefunden');
+                status.textContent = 'Erkannt aus ' + data.detected.sources.join(', ') +
+                    (bits.length ? ' · ' + bits.join(' · ') : '') +
+                    (data.detected.errors?.length ? ' · Hinweise: ' + data.detected.errors.join(' ') : '');
+            } catch (e) {
+                status.textContent = '';
+                showCaughtError('Branding-Erkennung fehlgeschlagen: ', e);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Branding erkennen & Vorschläge erstellen';
+            }
+        }
+
+        function renderBrandingProposals(detected) {
+            const wrap = document.getElementById('brand-proposals');
+            wrap.innerHTML = '';
+            (detected.proposals || []).forEach(proposal => {
+                const box = document.createElement('div');
+                box.className = 'space-y-2 p-2 rounded-xl border border-slate-800 bg-slate-900';
+                const img = document.createElement('img');
+                img.src = `/output/${proposal.preview}?inline=1&t=${Date.now()}`;
+                img.alt = proposal.label;
+                img.className = 'w-full rounded-lg object-cover';
+                const title = document.createElement('p');
+                title.className = 'text-xs font-bold text-white';
+                title.textContent = proposal.label;
+                const desc = document.createElement('p');
+                desc.className = 'text-[11px] text-slate-400';
+                desc.textContent = proposal.description;
+                const chips = document.createElement('div');
+                chips.className = 'flex gap-1.5';
+                Object.values(proposal.colors).forEach(color => {
+                    const chip = document.createElement('span');
+                    chip.className = 'w-6 h-6 rounded-md border border-slate-700';
+                    chip.style.background = color;
+                    chip.title = color;
+                    chips.appendChild(chip);
+                });
+                const apply = document.createElement('button');
+                apply.type = 'button';
+                apply.className = 'w-full px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl';
+                apply.textContent = 'Diesen Vorschlag übernehmen';
+                apply.addEventListener('click', () => applyBranding(proposal, apply));
+                const save = document.createElement('button');
+                save.type = 'button';
+                save.className = 'w-full px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl';
+                save.textContent = 'In Bibliothek speichern';
+                save.addEventListener('click', async () => {
+                    save.disabled = true;
+                    try {
+                        await apiJson('/api/library-save-branding', {
+                            method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ proposal, detected: lastBrandingDetected || {} })
+                        });
+                        save.textContent = '✓ Gespeichert';
+                        loadLibrary();
+                    } catch (e) { save.disabled = false; showCaughtError('Speichern fehlgeschlagen: ', e); }
+                });
+                box.append(img, title, desc, chips, apply, save);
+                wrap.appendChild(box);
+            });
+        }
+
+        async function applyBranding(proposal, btn) {
+            btn.disabled = true;
+            try {
+                const data = await apiJson('/api/branding-apply', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ proposal, detected: lastBrandingDetected || {} })
+                });
+                btn.textContent = '✓ Übernommen';
+                document.getElementById('brand-detect-status').textContent =
+                    `Branding aktiv: ${data.brand.church_name}` +
+                    (data.brand.logo_file ? ' · Logo übernommen' : '') +
+                    ' – gilt ab dem nächsten Rendern für Titelkarte, Thumbnail, Shorts und Endcards.';
+                document.getElementById('branding-hint').classList.add('hidden');
+                if (data.brand.logo_file) document.getElementById('brand-logo-status').textContent = `Aktiv: ${data.brand.logo_file}`;
+            } catch (e) {
+                btn.disabled = false;
+                showCaughtError('Branding übernehmen fehlgeschlagen: ', e);
+            }
+        }
+
+
+        async function saveCurrentElements() {
+            const btn = document.getElementById('save-elements-btn');
+            const status = document.getElementById('save-elements-status');
+            btn.disabled = true;
+            try {
+                const data = await apiJson('/api/library-save-current', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sid: SID, selected_thumbnail: selectedThumbnailFile })
+                });
+                status.textContent = `Gespeichert: ${data.saved.map(i => i.name).join(', ')}` +
+                    (data.missing?.length ? ` · Nicht vorhanden: ${data.missing.join(', ')}` : '') +
+                    ' – in den Einstellungen als Standard festlegbar.';
+                loadLibrary();
+            } catch (e) {
+                showCaughtError('Elemente speichern fehlgeschlagen: ', e);
+            } finally { btn.disabled = false; }
+        }
+
+        async function loadLibrary() {
+            try {
+                const data = await apiJson('/api/library');
+                renderLibrary(data.elements || [], data.suggestions || []);
+            } catch (e) { /* Bibliothek ist optional, kein Popup */ }
+        }
+
+        function renderLibrary(elements, suggestions) {
+            const list = document.getElementById('library-list');
+            const empty = document.getElementById('library-empty');
+            const sugg = document.getElementById('library-suggestions');
+            list.innerHTML = ''; sugg.innerHTML = '';
+            empty.classList.toggle('hidden', elements.length > 0);
+            (suggestions || []).forEach(suggestion => {
+                const row = document.createElement('div');
+                row.className = 'flex items-start gap-2.5 text-xs bg-indigo-500/5 border border-indigo-500/20 rounded-xl px-3 py-2';
+                const icon = document.createElement('i');
+                icon.className = 'fa-solid fa-lightbulb text-amber-400 mt-0.5';
+                const text = document.createElement('span');
+                text.className = 'text-slate-300';
+                const strong = document.createElement('strong');
+                strong.className = 'text-white';
+                strong.textContent = suggestion.title + ': ';
+                text.append(strong, document.createTextNode(suggestion.detail || ''));
+                row.append(icon, text);
+                sugg.appendChild(row);
+            });
+            elements.forEach(item => {
+                const box = document.createElement('div');
+                box.className = `space-y-1.5 p-2 rounded-xl border ${item.active ? 'border-emerald-500 bg-emerald-500/10' : 'border-slate-800 bg-slate-900'}`;
+                const img = document.createElement('img');
+                img.src = `${item.url}?t=${Date.now()}`;
+                img.alt = item.name;
+                img.className = 'w-full rounded-lg object-cover aspect-video bg-slate-950';
+                const title = document.createElement('p');
+                title.className = 'text-xs font-bold text-white';
+                title.textContent = item.name + (item.active ? ' · Standard' : '');
+                const meta = document.createElement('p');
+                meta.className = 'text-[11px] text-slate-400';
+                meta.textContent = item.kind_label + ' · ' + (item.created || '').replace('T', ' ').slice(0, 16);
+                const toggle = document.createElement('button');
+                toggle.type = 'button';
+                toggle.className = `w-full px-3 py-1.5 text-xs font-bold rounded-xl ${item.active ? 'bg-slate-800 hover:bg-slate-700 text-white' : 'bg-emerald-600 hover:bg-emerald-500 text-white'}`;
+                toggle.textContent = item.active ? 'Standard lösen (wieder frisch generieren)' : 'Als Standard verwenden';
+                toggle.addEventListener('click', async () => {
+                    toggle.disabled = true;
+                    try {
+                        const data = await apiJson('/api/library-set-active', {
+                            method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ kind: item.kind, id: item.active ? null : item.id })
+                        });
+                        renderLibrary(data.elements || [], data.suggestions || []);
+                    } catch (e) { toggle.disabled = false; showCaughtError('Standard setzen fehlgeschlagen: ', e); }
+                });
+                const del = document.createElement('button');
+                del.type = 'button';
+                del.className = 'w-full px-3 py-1.5 bg-slate-900 hover:bg-red-900/60 text-slate-400 hover:text-red-200 text-xs rounded-xl';
+                del.textContent = 'Löschen';
+                del.addEventListener('click', async () => {
+                    del.disabled = true;
+                    try {
+                        const data = await apiJson('/api/library-delete', {
+                            method: 'POST', headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ id: item.id })
+                        });
+                        renderLibrary(data.elements || [], data.suggestions || []);
+                    } catch (e) { del.disabled = false; showCaughtError('Löschen fehlgeschlagen: ', e); }
+                });
+                box.append(img, title, meta, toggle, del);
+                list.appendChild(box);
+            });
         }
 
         async function uploadBrandAsset(file, kind) {
@@ -1647,6 +1910,12 @@
                 document.getElementById('brand-logo-status').textContent = brand.logo_file ? `Aktiv: ${brand.logo_file}` : 'Kein Logo hinterlegt';
                 document.getElementById('brand-verse-status').textContent = brand.verse_template_file ? `Aktiv: ${brand.verse_template_file}` : 'Keine Vorlage hinterlegt';
                 document.getElementById('brand-thumb-status').textContent = brand.thumbnail_template_file ? `Aktiv: ${brand.thumbnail_template_file}` : 'Keine Vorlage hinterlegt';
+                document.getElementById('brand-website').value = brand.website_url || '';
+                document.getElementById('brand-instagram').value = brand.instagram_url || '';
+                loadLibrary();
+                if ((!brand.church_name || brand.church_name === 'Meine Gemeinde') && !brand.logo_file) {
+                    document.getElementById('branding-hint').classList.remove('hidden');
+                }
             } catch (e) {
                 showErrorPopup(e);
             }

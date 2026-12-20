@@ -331,6 +331,9 @@ def resolve_drop_destination(filename):
         b["verse_template_file"] = f"brand/verse_template{ext}"
         save_brand(b)
         return target, f"brand/verse_template{ext}"
+    if lower.startswith("reference_") and lower.endswith((".png", ".jpg", ".jpeg", ".webp", ".pdf", ".docx")):
+        target = BRAND_DIR / "references" / safe_name
+        return target, f"brand/references/{safe_name}"
     if lower.startswith("thumb_template") and lower.endswith((".pdf", ".docx", ".png", ".jpg", ".jpeg")):
         ext = Path(safe_name).suffix.lower()
         target = BRAND_DIR / f"thumb_template{ext}"

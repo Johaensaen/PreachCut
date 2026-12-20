@@ -237,6 +237,11 @@ class H(BaseHTTPRequestHandler):
             return self.send(json.dumps(get_missing_files_report(), ensure_ascii=False).encode("utf-8"))
         if path == "/api/models-status":
             return self.send(json.dumps(get_models_status_snapshot(), ensure_ascii=False).encode("utf-8"))
+        if path == "/api/library":
+            from .library import element_suggestions, list_elements
+            return self.send(json.dumps({"ok": True, "elements": list_elements(),
+                                         "suggestions": element_suggestions()},
+                                        ensure_ascii=False).encode())
         if path == "/api/settings":
             return self.send(json.dumps({"settings": get_settings(), "brand": get_brand()}, ensure_ascii=False).encode("utf-8"))
         if path == "/api/mobile-info":
@@ -297,6 +302,15 @@ class H(BaseHTTPRequestHandler):
             else:
                 raise last_exc
             return self.send(payload)
+        if path.startswith("/library/"):
+            parts = path.split("/")
+            if len(parts) == 4:
+                from .library import KINDS, LIBRARY_DIR
+                kind, name = parts[2], Path(parts[3]).name
+                lib_file = LIBRARY_DIR / kind / name
+                if kind in KINDS and lib_file.is_file():
+                    return self._serve_file_with_range(lib_file, "image/jpeg", inline=True)
+            return self.send_error(404)
         f = OUT / Path(path).name
         if (path.startswith("/output/") or path.startswith("/fertig/")) and f.is_file():
             ctype = "image/jpeg" if f.suffix.lower() in (".jpg", ".jpeg") else ("image/png" if f.suffix.lower() == ".png" else "video/mp4")
@@ -389,6 +403,49 @@ class H(BaseHTTPRequestHandler):
             return self.send(json.dumps({"ok": True, "created": generate_missing_files(p.get("ids"))}).encode())
         if path == "/api/settings":
             return self.send(json.dumps({"ok": True, "settings": save_settings(p.get("settings") or p)}).encode())
+        if path == "/api/branding-detect":
+            from .branding import detect_branding
+            try:
+                result = detect_branding(
+                    website=(p.get("website") or "").strip(),
+                    instagram=(p.get("instagram") or "").strip(),
+                    reference_files=p.get("reference_files") or [])
+                return self.send(json.dumps({"ok": True, "detected": result}, ensure_ascii=False).encode())
+            except ValueError as exc:
+                return self.send(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False).encode(), status=400)
+        if path == "/api/branding-apply":
+            from .branding import apply_branding
+            brand = apply_branding(p.get("proposal") or {}, p.get("detected") or {})
+            return self.send(json.dumps({"ok": True, "brand": brand}, ensure_ascii=False).encode())
+        if path.startswith("/api/library-"):
+            from . import library as element_library
+            try:
+                if path == "/api/library-save-current":
+                    result = element_library.save_current_elements(
+                        p.get("sid") or "", p.get("selected_thumbnail") or "")
+                    return self.send(json.dumps({"ok": True, **result,
+                                                 "elements": element_library.list_elements()},
+                                                ensure_ascii=False).encode())
+                if path == "/api/library-save-branding":
+                    item = element_library.save_branding_proposal(
+                        p.get("proposal") or {}, p.get("detected") or {})
+                    return self.send(json.dumps({"ok": True, "saved": item,
+                                                 "elements": element_library.list_elements()},
+                                                ensure_ascii=False).encode())
+                if path == "/api/library-set-active":
+                    elements = element_library.set_active(p.get("kind") or "", p.get("id"))
+                    return self.send(json.dumps({"ok": True, "elements": elements,
+                                                 "suggestions": element_library.element_suggestions()},
+                                                ensure_ascii=False).encode())
+                if path == "/api/library-delete":
+                    elements = element_library.delete_element(p.get("id") or "")
+                    return self.send(json.dumps({"ok": True, "elements": elements,
+                                                 "suggestions": element_library.element_suggestions()},
+                                                ensure_ascii=False).encode())
+            except ValueError as exc:
+                return self.send(json.dumps({"ok": False, "error": str(exc)},
+                                            ensure_ascii=False).encode(), status=400)
+            return self.send(b'{"ok":false,"error":"Unknown endpoint"}', status=404)
         if path == "/api/brand":
             return self.send(json.dumps({"ok": True, "brand": save_brand(p.get("brand") or p)}).encode())
         if path == "/api/network-mode":
