@@ -62,7 +62,7 @@ def _chapter_timestamp(seconds):
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
 
 
-def build_chapters(segments, trim_start=0.0, ui_lang="de"):
+def build_chapters(segments, trim_start=0.0, ui_lang="de", time_offset=0.0):
     """YouTube-Kapitelmarken aus den erkannten Bibelstellen bauen.
 
     YouTube verlangt: erste Marke bei 00:00, mindestens drei Marken,
@@ -76,7 +76,7 @@ def build_chapters(segments, trim_start=0.0, ui_lang="de"):
         ref = str(seg.get("ref") or "").strip()
         if not ref or ref.lower().startswith("tag:") or ref in seen:
             continue
-        t = float(seg.get("t") or 0.0) - float(trim_start or 0.0)
+        t = float(seg.get("t") or 0.0) - float(trim_start or 0.0) + float(time_offset or 0.0)
         if t < 10.0 or t - chapters[-1]["t"] < 10.0:
             continue
         seen.add(ref)

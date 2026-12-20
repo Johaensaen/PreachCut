@@ -78,6 +78,7 @@ DEFAULT_SETTINGS = {
     "verse_lower_thirds_enabled": True,
     "short_count": 3,
     "endcard_enabled": True,
+    "intro_card_enabled": True,
     "notifications": {
         "email_enabled": False,
         "email_to": "",

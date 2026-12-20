@@ -31,11 +31,14 @@ from .config import (
     save_session_plan,
     send_completion_email,
 )
+from .qc import build_qc_report
 from .rendering import (
     apply_long_slide_overlay,
     build_custom_thumbnail,
+    build_thumbnail_variants,
     probe,
     render_brand_short_overlay_image,
+    INTRO_CARD_DURATION,
     render_long_video,
     render_short_clip,
     write_srt_subtitles,
@@ -147,8 +150,18 @@ def generate_custom_thumbnail_job(p):
         elif brand.get("thumbnail_template_file") and (BASE / brand["thumbnail_template_file"]).exists():
             tpl_path = BASE / brand["thumbnail_template_file"]
         out_custom = OUT / "Sermon_Thumbnail_Custom.jpg"
-        build_custom_thumbnail(best_scene, out_custom, p.get("thumb_title") or "Predigt", tpl_path=tpl_path)
-        job.update(state="done", pct=100, msg=get_msg(ui_lang, "thumb_done"), thumbnail=out_custom.name)
+        plan = load_session_plan(sid)
+        first_ref = next((seg.get("ref") for seg in (plan.get("segments") or [])
+                          if seg.get("ref") and not str(seg["ref"]).lower().startswith("tag:")), "")
+        variants = build_thumbnail_variants(
+            best_scene, OUT, p.get("thumb_title") or "Predigt",
+            ref=first_ref, tpl_path=tpl_path)
+        shutil.copy(str(OUT / variants[0]["file"]), str(out_custom))
+        plan["thumbnail_variants"] = variants
+        plan["thumbnail_selected"] = variants[0]["file"]
+        save_session_plan(sid, plan)
+        job.update(state="done", pct=100, msg=get_msg(ui_lang, "thumb_done"),
+                   thumbnail=out_custom.name, thumbnail_variants=variants)
     except Exception as e:
         if job.get("state") != "cancelled":
             _mark_job_error(job, "Thumbnail-Erstellung")
@@ -324,9 +337,13 @@ def process(p):
         active_dur = max(1.0, trim_end - trim_start)
         OUT.mkdir(parents=True, exist_ok=True)
         out_main, out_short, out_thumb = OUT / "Sermon_Longversion_16x9.mp4", OUT / "Sermon_Highlight_Short_9x16.mp4", OUT / "Sermon_Thumbnail_Best_Scene.jpg"
+        intro_title = (plan.get("youtube") or {}).get("title") or derive_topic_from_segments(
+            plan.get("segments"), church_name=get_brand().get("church_name") or "Predigt")
+        intro_offset = INTRO_CARD_DURATION if get_settings().get("intro_card_enabled", True) else 0.0
         render_long_video(src, out_main, trim_start, active_dur, job, ui_lang, 10, 74,
-                          segments=plan.get("segments"), session_dir=d)
-        srt_path = write_srt_subtitles(d, OUT / "Sermon_Untertitel.srt", trim_start, active_dur)
+                          segments=plan.get("segments"), session_dir=d, intro_title=intro_title)
+        srt_path = write_srt_subtitles(d, OUT / "Sermon_Untertitel.srt", trim_start, active_dur,
+                                       time_offset=intro_offset)
         candidates = plan.get("short_candidates") or []
         # Beste, inhaltlich unterschiedliche Shorts rendern (Standard: 3).
         # Der beste landet zusätzlich unter dem bisherigen Dateinamen,
@@ -364,6 +381,8 @@ def process(p):
         plan["rendered_shorts"] = rendered_shorts
         has_thumb = extract_best_thumbnail(src, out_thumb, job=job)
         plan["subtitles"] = srt_path.name if srt_path else None
+        job["msg"] = "Qualitäts-Check läuft …"
+        plan["qc_report"] = build_qc_report(plan, job=job)
         save_session_plan(sid, plan)
         files = [out_main.name, out_short.name] + [r["file"] for r in rendered_shorts] \
             + ([srt_path.name] if srt_path else [])
@@ -483,7 +502,9 @@ def run_agent_workflow_job(p):
         yt_assist = build_youtube_assist({"ui_lang": ui_lang, "title": topic, "prompt": p.get("prompt") or "", "custom_addition": p.get("custom_addition") or ""})
         plan["youtube"]["title_suggestions"] = yt_assist["title_suggestions"]
         plan["youtube"]["title"] = yt_assist["title_suggestions"][0]
-        chapters = build_chapters(plan.get("segments"), plan["trim"]["start_sec"], ui_lang)
+        intro_offset = INTRO_CARD_DURATION if settings.get("intro_card_enabled", True) else 0.0
+        chapters = build_chapters(plan.get("segments"), plan["trim"]["start_sec"], ui_lang,
+                                  time_offset=intro_offset)
         plan["chapters"] = chapters
         description = yt_assist["description"]
         chapter_block = chapters_description_block(chapters, ui_lang)
@@ -512,6 +533,10 @@ def run_agent_workflow_job(p):
             {"sid": sid, "jid": p["jid"] + "_t", "ui_lang": ui_lang, "thumb_title": plan["youtube"]["title"]},
             90, 98
         )
+        plan = load_session_plan(sid)
+        job["msg"] = "Qualitäts-Check läuft …"
+        plan["qc_report"] = build_qc_report(plan, job=job)
+        save_session_plan(sid, plan)
         send_completion_email(f"PreachCut fertig: {plan['youtube']['title']}", f"Session {sid} abgeschlossen.")
         job.update(state="done", pct=100, msg=get_msg(ui_lang, "agent_done"), session_plan=plan, pause_for_checkpoints=bool(pause_for_checkpoints))
     except InterruptedError:

@@ -488,15 +488,15 @@ def _srt_time(seconds):
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
-def write_srt_subtitles(session_dir, out_path, trim_start, active_dur):
+def write_srt_subtitles(session_dir, out_path, trim_start, active_dur, time_offset=0.0):
     """SRT-Untertitel für die Langversion (YouTube-Upload) schreiben.
 
     Zeitstempel sind relativ zum Schnittanfang. Gibt den Pfad zurück
     oder None, wenn kein Transkript vorhanden ist.
     """
     words = [
-        {"start": max(0.0, w["start"] - trim_start),
-         "end": min(active_dur, w["end"] - trim_start), "word": w["word"]}
+        {"start": max(0.0, w["start"] - trim_start) + time_offset,
+         "end": min(active_dur, w["end"] - trim_start) + time_offset, "word": w["word"]}
         for w in load_word_timestamps(session_dir)
         if w["end"] > trim_start and w["start"] < trim_start + active_dur
     ]
@@ -570,6 +570,100 @@ def verse_lower_third_overlays(segments, session_dir, trim_start, active_dur):
             break
     return overlays
 
+def _short_thumb_title(title, max_words=4):
+    words = " ".join(str(title or "Predigt").split()).replace("|", " ").split()
+    # Füllwörter am Ende vermeiden, Kernbotschaft zuerst
+    return " ".join(words[:max_words]) or "Predigt"
+
+
+def build_thumbnail_variants(best_scene, out_dir, thumb_title, ref="", tpl_path=None):
+    """Drei Thumbnail-Varianten zur Auswahl in der Review.
+
+    A: bisheriges Layout (Sprecher + Titelpanel).
+    B: Sprecher groß rechts, nur 3–4 große Wörter links – auf dem Handy
+       am besten lesbar.
+    C: Ruhig/minimal mit großer Bibelstelle bzw. Kurztitel.
+    """
+    from PIL import Image, ImageDraw, ImageEnhance, ImageOps
+    brand = get_brand()
+    bg_rgb = hex_to_rgb(brand.get("colors", {}).get("short_bg"), (15, 23, 42))
+    primary_rgb = hex_to_rgb(brand.get("colors", {}).get("primary"), (79, 70, 229))
+    accent_rgb = hex_to_rgb(brand.get("colors", {}).get("secondary"), (56, 189, 248))
+    fg_rgb = hex_to_rgb(brand.get("colors", {}).get("short_fg"), (248, 250, 252))
+    church = (brand.get("church_name") or "").strip()
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    variants = []
+
+    speaker_scene = Path(best_scene) if best_scene and Path(best_scene).exists() else None
+
+    # --- Variante B: groß und wenige Wörter ---
+    canvas = Image.new("RGB", (1280, 720), bg_rgb)
+    if speaker_scene:
+        sp = ImageOps.fit(Image.open(str(speaker_scene)).convert("RGB"), (700, 720),
+                          method=Image.Resampling.LANCZOS)
+        sp = ImageEnhance.Contrast(sp).enhance(1.08)
+        sp = ImageEnhance.Color(sp).enhance(1.1)
+        sp = ImageEnhance.Sharpness(sp).enhance(1.3)
+        canvas.paste(sp, (580, 0))
+        # Abdunklung zum Text hin
+        shade = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(shade)
+        for x in range(420, 760):
+            alpha = int(210 * (1 - (x - 420) / 340))
+            sd.line([(x, 0), (x, 720)], fill=bg_rgb + (alpha,))
+        sd.rectangle((0, 0, 420, 720), fill=bg_rgb + (255,))
+        canvas = Image.alpha_composite(canvas.convert("RGBA"), shade).convert("RGB")
+    draw = ImageDraw.Draw(canvas)
+    draw.rectangle((0, 0, 1280, 12), fill=primary_rgb)
+    draw.rectangle((56, 120, 70, 560), fill=accent_rgb)
+    title_font = load_pillow_font(92, bold=True)
+    y = 130
+    for line in wrap_text_lines(draw, _short_thumb_title(thumb_title), title_font, 500, max_lines=4):
+        draw.text((100, y), line, fill=fg_rgb, font=title_font)
+        y += 104
+    if church:
+        draw.text((100, 620), church.upper()[:26], fill=accent_rgb,
+                  font=load_pillow_font(30, bold=True))
+    path_b = out_dir / "Sermon_Thumbnail_Variante_B.jpg"
+    canvas.save(str(path_b), format="JPEG", quality=95)
+    variants.append({"file": path_b.name, "label": "B · Groß & klar",
+                     "description": "Wenige große Wörter, Sprecher groß"})
+
+    # --- Variante C: ruhig mit Bibelstelle ---
+    canvas = Image.new("RGB", (1280, 720), bg_rgb)
+    draw = ImageDraw.Draw(canvas)
+    draw.rectangle((0, 0, 1280, 12), fill=accent_rgb)
+    draw.rectangle((0, 708, 1280, 720), fill=primary_rgb)
+    headline = (ref or "").strip() or _short_thumb_title(thumb_title, 3)
+    head_font = load_pillow_font(104, bold=True)
+    y = 170
+    for line in wrap_text_lines(draw, headline, head_font, 820, max_lines=2):
+        draw.text((90, y), line, fill=fg_rgb, font=head_font)
+        y += 118
+    sub = _short_thumb_title(thumb_title, 5) if ref else church
+    if sub:
+        draw.text((94, y + 24), sub, fill=accent_rgb, font=load_pillow_font(42, bold=True))
+    if speaker_scene:
+        sp = ImageOps.fit(Image.open(str(speaker_scene)).convert("RGB"), (300, 300),
+                          method=Image.Resampling.LANCZOS)
+        mask = Image.new("L", (300, 300), 0)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, 300, 300), radius=36, fill=255)
+        canvas.paste(sp, (900, 330), mask)
+        draw.rounded_rectangle((900, 330, 1200, 630), radius=36, outline=accent_rgb, width=5)
+    if church:
+        draw.text((94, 620), church.upper()[:26], fill=(203, 213, 225),
+                  font=load_pillow_font(28, bold=True))
+    path_c = out_dir / "Sermon_Thumbnail_Variante_C.jpg"
+    canvas.save(str(path_c), format="JPEG", quality=95)
+    variants.append({"file": path_c.name, "label": "C · Ruhig",
+                     "description": "Bibelstelle groß, viel Weißraum"})
+    path_a = out_dir / "Sermon_Thumbnail_Variante_A.jpg"
+    build_custom_thumbnail(best_scene, path_a, thumb_title, tpl_path=tpl_path)
+    variants.insert(0, {"file": path_a.name, "label": "A · Klassisch",
+                        "description": "Sprecher und Titelpanel"})
+    return variants
+
 
 def build_vertical_filter(src, d, clip_start, clip_dur):
     settings = get_settings()
@@ -640,7 +734,7 @@ def long_video_filter(src, duration):
 
 
 def render_long_video(src, out_main, trim_start, active_dur, job, ui_lang, start_pct=10, end_pct=74,
-                      segments=None, session_dir=None):
+                      segments=None, session_dir=None, intro_title=None):
     ff = get_ffmpeg()
     profile = get_quality_profile()
     audio_filter = build_audio_filter(src, trim_start, active_dur, job=job)
@@ -673,6 +767,8 @@ def render_long_video(src, out_main, trim_start, active_dur, job, ui_lang, start
         cmd += ["-af", audio_filter] + audio_encode_args(profile)
     cmd += ["-movflags", "+faststart", str(out_main)]
     run_ffmpeg_with_logging(cmd, job, get_msg(ui_lang, "rendering_split"), start_pct, end_pct, total_duration=active_dur)
+    if intro_title:
+        prepend_intro_card(out_main, intro_title, job=job, work_dir=session_dir)
     append_endcard(out_main, "long", 5.0, job=job, work_dir=session_dir)
 
 def render_endcard_image(kind, out_path):
@@ -730,48 +826,115 @@ def _probe_fps(src):
     return float(m.group(1)) if m else 25.0
 
 
+def render_intro_card_image(title, out_path):
+    """Titelkarte für den Anfang der Langversion (Predigttitel + Gemeinde)."""
+    from PIL import Image, ImageDraw
+    brand = get_brand()
+    bg_rgb = hex_to_rgb(brand.get("colors", {}).get("short_bg"), (15, 23, 42))
+    primary_rgb = hex_to_rgb(brand.get("colors", {}).get("primary"), (79, 70, 229))
+    accent_rgb = hex_to_rgb(brand.get("colors", {}).get("secondary"), (56, 189, 248))
+    fg_rgb = hex_to_rgb(brand.get("colors", {}).get("short_fg"), (248, 250, 252))
+    church = (brand.get("church_name") or "").strip()
+    width, height = 1920, 1080
+    img = Image.new("RGB", (width, height), bg_rgb)
+    draw = ImageDraw.Draw(img)
+    draw.rectangle((0, 0, width, 14), fill=primary_rgb)
+    draw.rectangle((0, height - 14, width, height), fill=accent_rgb)
+    title_font = load_pillow_font(76, bold=True)
+    church_font = load_pillow_font(40, bold=True)
+    label_font = load_pillow_font(34, bold=True)
+    center_y = height // 2
+    logo_path = BASE / brand["logo_file"] if brand.get("logo_file") and (BASE / brand["logo_file"]).exists() else None
+    if logo_path:
+        logo = Image.open(str(logo_path)).convert("RGBA")
+        logo.thumbnail((340, 170))
+        img.paste(logo, ((width - logo.width) // 2, center_y - 360), logo)
+    def centered(text, y, font, fill):
+        bbox = draw.textbbox((0, 0), text, font=font)
+        draw.text(((width - (bbox[2] - bbox[0])) // 2, y), text, fill=fill, font=font)
+    centered("PREDIGT", center_y - 190, label_font, accent_rgb)
+    clean_title = " ".join(str(title or "Predigt").split("|")[0].split()) or "Predigt"
+    lines = wrap_text_lines(draw, clean_title, title_font, 1500, max_lines=3)
+    y = center_y - 120
+    for line in lines:
+        centered(line, y, title_font, fg_rgb)
+        y += 96
+    if church:
+        centered(church, y + 30, church_font, accent_rgb)
+    img.save(str(out_path), format="JPEG", quality=92)
+    return out_path
+
+
+INTRO_CARD_DURATION = 3.0
+
+
+def _attach_card(video_path, card_img, duration, work, position="end", fade="in"):
+    """Karte vor/hinter ein Video setzen (Concat ohne Re-Encode des Hauptteils)."""
+    video_path = Path(video_path)
+    work = Path(work)
+    work.mkdir(parents=True, exist_ok=True)
+    profile = get_quality_profile()
+    stem = Path(card_img).stem
+    card_clip = work / f"{stem}_clip.mp4"
+    merged = work / f"{stem}_merged.mp4"
+    fps = _probe_fps(video_path)
+    size = probe_video_size(video_path) or (1920, 1080)
+    fade_filter = f"fade=t=in:st=0:d=0.4" if fade == "in" else \
+        f"fade=t=out:st={max(0.0, duration - 0.4):.2f}:d=0.4"
+    vf = (f"scale={size[0]}:{size[1]}:flags=lanczos,setsar=1,format=yuv420p,"
+          "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,"
+          + fade_filter)
+    cmd = [get_ffmpeg(), "-y", "-loop", "1", "-framerate", f"{fps}", "-t", f"{duration}",
+           "-i", str(card_img)]
+    with_audio = has_audio_stream(video_path)
+    if with_audio:
+        cmd += ["-f", "lavfi", "-t", f"{duration}", "-i",
+                "anullsrc=channel_layout=stereo:sample_rate=48000",
+                "-map", "0:v", "-map", "1:a"]
+    cmd += ["-vf", vf] + video_encode_args(profile)
+    if with_audio:
+        cmd += audio_encode_args(profile)
+    cmd += ["-movflags", "+faststart", str(card_clip)]
+    subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=300)
+    order = [card_clip, video_path] if position == "start" else [video_path, card_clip]
+    list_file = work / f"{stem}_concat.txt"
+    list_file.write_text("".join(f"file '{p.resolve()}'\n" for p in order), encoding="utf-8")
+    subprocess.run(
+        [get_ffmpeg(), "-y", "-f", "concat", "-safe", "0", "-i", str(list_file),
+         "-c", "copy", "-movflags", "+faststart", str(merged)],
+        check=True, capture_output=True, text=True, timeout=300)
+    shutil.move(str(merged), str(video_path))
+    return True
+
+
 def append_endcard(video_path, kind, duration, job=None, work_dir=None):
-    """Endcard an ein fertig gerendertes Video anhängen (Concat ohne Re-Encode
-    des Hauptteils). Schlägt das fehl, bleibt das Original unverändert –
+    """Endcard anhängen. Schlägt das fehl, bleibt das Original unverändert –
     eine fehlende Endcard darf nie den ganzen Lauf kaputt machen."""
     if not get_settings().get("endcard_enabled", True):
         return False
-    video_path = Path(video_path)
-    work = Path(work_dir) if work_dir else video_path.parent
-    work.mkdir(parents=True, exist_ok=True)
-    profile = get_quality_profile()
-    card_img = work / f"endcard_{kind}.jpg"
-    card_clip = work / f"endcard_{kind}.mp4"
-    merged = work / f"endcard_{kind}_merged.mp4"
+    work = Path(work_dir) if work_dir else Path(video_path).parent
     try:
+        card_img = work / f"endcard_{kind}.jpg"
+        work.mkdir(parents=True, exist_ok=True)
         render_endcard_image(kind, card_img)
-        fps = _probe_fps(video_path)
-        size = probe_video_size(video_path) or ((1080, 1920) if kind == "short" else (1920, 1080))
-        vf = (f"scale={size[0]}:{size[1]}:flags=lanczos,setsar=1,format=yuv420p,"
-              "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,"
-              f"fade=t=in:st=0:d=0.4")
-        cmd = [get_ffmpeg(), "-y", "-loop", "1", "-framerate", f"{fps}", "-t", f"{duration}",
-               "-i", str(card_img)]
-        if has_audio_stream(video_path):
-            cmd += ["-f", "lavfi", "-t", f"{duration}", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
-                    "-map", "0:v", "-map", "1:a"]
-        cmd += ["-vf", vf] + video_encode_args(profile)
-        if has_audio_stream(video_path):
-            cmd += audio_encode_args(profile)
-        cmd += ["-movflags", "+faststart", str(card_clip)]
-        subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=300)
-        list_file = work / f"endcard_{kind}_concat.txt"
-        list_file.write_text(
-            f"file '{video_path.resolve()}'\nfile '{card_clip.resolve()}'\n", encoding="utf-8")
-        subprocess.run(
-            [get_ffmpeg(), "-y", "-f", "concat", "-safe", "0", "-i", str(list_file),
-             "-c", "copy", "-movflags", "+faststart", str(merged)],
-            check=True, capture_output=True, text=True, timeout=300)
-        shutil.move(str(merged), str(video_path))
-        return True
+        return _attach_card(video_path, card_img, duration, work, position="end", fade="in")
     except Exception:
         return False
 
+
+def prepend_intro_card(video_path, title, job=None, work_dir=None):
+    """Titelkarte (3 s) vor die Langversion setzen."""
+    if not get_settings().get("intro_card_enabled", True):
+        return False
+    work = Path(work_dir) if work_dir else Path(video_path).parent
+    try:
+        card_img = work / "intro_card.jpg"
+        work.mkdir(parents=True, exist_ok=True)
+        render_intro_card_image(title, card_img)
+        return _attach_card(video_path, card_img, INTRO_CARD_DURATION, work,
+                            position="start", fade="out")
+    except Exception:
+        return False
 
 def apply_long_slide_overlay(src_long, slide_img, start_sec, end_sec, job, start_pct=15, end_pct=70):
     ff = get_ffmpeg()
