@@ -379,4 +379,4 @@ def vertical_crop_filter(centers, width):
     crop_width = "min(iw,ih*9/16)"
     crop_x = f"max(0,min(iw-{crop_width},({center_expr})-{crop_width}/2))"
     height = round(width * 16 / 9)
-    return f"crop=w='{crop_width}':h=ih:x='{crop_x}':y=0,scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+    return f"crop=w='{crop_width}':h=ih:x='{crop_x}':y=0,scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"

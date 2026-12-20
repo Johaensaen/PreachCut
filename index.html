@@ -133,6 +133,26 @@
                     </label>
                 </div>
             </div>
+            <div class="border-t border-slate-800 pt-4 space-y-2">
+                <h3 class="text-xs font-bold uppercase text-slate-400">Videoqualität &amp; Ton</h3>
+                <div class="flex flex-wrap items-center gap-4">
+                    <label class="flex items-center gap-2 text-xs text-slate-200">
+                        <span>Render-Qualität</span>
+                        <select id="set-render-quality" class="bg-slate-950 border border-slate-700 rounded-lg p-1.5 text-xs text-slate-200">
+                            <option value="high">Hochwertig (empfohlen, langsamer)</option>
+                            <option value="fast">Schnell (Vorschau, schwacher Rechner)</option>
+                        </select>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs text-slate-200">
+                        <input type="checkbox" id="set-audio-mastering" checked class="rounded bg-slate-950 border-slate-700">
+                        <span>Audio-Mastering (Lautheit auf YouTube-Niveau, sanfte Kompression)</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs text-slate-200">
+                        <input type="checkbox" id="set-smart-trim" checked class="rounded bg-slate-950 border-slate-700">
+                        <span>Intelligenter Schnitt (Sprache erkennen statt fester 15/10 s)</span>
+                    </label>
+                </div>
+            </div>
             <div class="flex flex-wrap items-center justify-between gap-4 border-t border-slate-800 pt-4">
                 <label class="flex items-center gap-2 text-xs text-slate-200">
                     <input type="checkbox" id="set-autoscroll" checked class="rounded bg-slate-950 border-slate-700">
@@ -1379,7 +1399,10 @@
                     renderShortCandidates();
                     document.getElementById('yt-title-input').value = plan.youtube?.title || 'Predigt';
                     document.getElementById('yt-desc-input').value = plan.youtube?.description || '';
-                    document.getElementById('agent-summary-text').textContent = plan.slides_check?.notice || 'Bereit zur Prüfung.';
+                    const trimInfo = plan.trim?.source === 'agent_smart'
+                        ? ` Schnitt: Sprache erkannt, Beginn bei ${Math.round(plan.trim.start_sec)} s, Ende bei ${Math.round(plan.trim.end_sec)} s.`
+                        : '';
+                    document.getElementById('agent-summary-text').textContent = (plan.slides_check?.notice || 'Bereit zur Prüfung.') + trimInfo;
                     refreshPreviews(true);
                     const card = document.getElementById('agent-result-card');
                     card.classList.remove('hidden');
@@ -1492,7 +1515,10 @@
                         auto_scroll_enabled: autoScrollEnabled,
                         ai_highlights_enabled: document.getElementById('set-ai-highlights').checked,
                         face_tracking_enabled: document.getElementById('set-face-tracking').checked,
-                        ai_allow_model_download: document.getElementById('set-allow-model-dl').checked
+                        ai_allow_model_download: document.getElementById('set-allow-model-dl').checked,
+                        render_quality: document.getElementById('set-render-quality').value,
+                        audio_mastering_enabled: document.getElementById('set-audio-mastering').checked,
+                        smart_trim_enabled: document.getElementById('set-smart-trim').checked
                     })
                 });
                 document.getElementById('settings-panel').classList.add('hidden');
@@ -1572,6 +1598,9 @@
                 document.getElementById('set-face-tracking').checked = st.face_tracking_enabled !== false;
                 document.getElementById('set-allow-model-dl').checked = st.ai_allow_model_download !== false;
                 document.getElementById('agent-checkpoints-toggle').checked = st.agent_pause_for_checkpoints !== false;
+                document.getElementById('set-render-quality').value = st.render_quality === 'fast' ? 'fast' : 'high';
+                document.getElementById('set-audio-mastering').checked = st.audio_mastering_enabled !== false;
+                document.getElementById('set-smart-trim').checked = st.smart_trim_enabled !== false;
                 updateModeUi(st.work_mode || 'agent');
                 checkModelsStatus();
             } catch (e) {

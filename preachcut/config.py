@@ -71,6 +71,9 @@ DEFAULT_SETTINGS = {
     "ai_highlights_enabled": True,
     "face_tracking_enabled": True,
     "ai_allow_model_download": True,
+    "render_quality": "high",
+    "audio_mastering_enabled": True,
+    "smart_trim_enabled": True,
     "notifications": {
         "email_enabled": False,
         "email_to": "",

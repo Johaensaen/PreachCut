@@ -1,5 +1,7 @@
 """FFmpeg discovery, video probing, overlays, custom thumbnails, and 9:16 YuNet face-tracked short rendering."""
 
+import json
+import math
 import re
 import shutil
 import subprocess
@@ -32,6 +34,159 @@ def get_ffmpeg():
     if FF == "ffmpeg":
         resolve_ffmpeg()
     return FF
+
+
+# --- Render-Qualität & Audio-Mastering (Paket 1) ---
+# "high" ist der Standard: YouTube komprimiert danach noch einmal, deshalb
+# lohnt sich ein sauberer Ausgangs-Encode (CRF 19, preset medium, 192k Audio).
+# "fast" entspricht dem früheren Verhalten (ultrafast/CRF 23/128k) für
+# schwache Rechner oder schnelle Vorschauen.
+QUALITY_PROFILES = {
+    "fast": {"preset": "ultrafast", "crf": "23", "audio_bitrate": "128k"},
+    "high": {"preset": "medium", "crf": "19", "audio_bitrate": "192k"},
+}
+
+# YouTube normalisiert auf ca. -14 LUFS; wir liefern direkt in diesem Bereich,
+# damit die Predigt nicht leiser wirkt als andere Videos.
+LOUDNORM_TARGET = "I=-14:TP=-1.0:LRA=11"
+# Hochpass gegen Brummen/Rumpeln + sanfte Kompression gegen Lautstärke-
+# Sprünge zwischen leisen und lauten Stellen. Bewusst dezent eingestellt.
+AUDIO_PRE_CHAIN = "highpass=f=70,acompressor=threshold=0.125:ratio=3:attack=20:release=250"
+
+
+def get_quality_profile():
+    name = str(get_settings().get("render_quality") or "high").lower()
+    return QUALITY_PROFILES.get(name, QUALITY_PROFILES["high"])
+
+
+def video_encode_args(profile=None):
+    profile = profile or get_quality_profile()
+    return [
+        "-c:v", "libx264", "-preset", profile["preset"], "-crf", profile["crf"],
+        "-profile:v", "high",
+        "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+    ]
+
+
+def audio_encode_args(profile=None):
+    profile = profile or get_quality_profile()
+    return ["-c:a", "aac", "-b:a", profile["audio_bitrate"], "-ar", "48000", "-ac", "2"]
+
+
+def _probe_stderr(src):
+    try:
+        return subprocess.run([get_ffmpeg(), "-hide_banner", "-i", str(src)],
+                              capture_output=True, text=True, timeout=30).stderr or ""
+    except Exception:
+        return ""
+
+
+def has_audio_stream(src):
+    return "Audio:" in _probe_stderr(src)
+
+
+def probe_video_size(src):
+    m = re.search(r"Video:.*? (\d{2,5})x(\d{2,5})", _probe_stderr(src))
+    if not m:
+        return None
+    return int(m.group(1)), int(m.group(2))
+
+
+def _audio_fades(duration, fade_in, fade_out):
+    parts = []
+    if duration and duration > 1.0:
+        if fade_in > 0:
+            parts.append(f"afade=t=in:st=0:d={fade_in:.2f}")
+        if fade_out > 0 and duration > fade_out + 0.2:
+            parts.append(f"afade=t=out:st={max(0.0, duration - fade_out):.2f}:d={fade_out:.2f}")
+    return parts
+
+
+def _measure_loudness(src, start_sec, duration, job=None):
+    """Erster Loudnorm-Durchlauf: misst die Lautheit des Ausschnitts.
+
+    Gibt das gemessene Dict zurück oder None, wenn Messung nicht möglich
+    ist (kein Ton, Stille, FFmpeg-Fehler) – dann wird ohne Loudnorm
+    gerendert statt abzubrechen.
+    """
+    if job is not None and job.get("state") == "cancelled":
+        raise InterruptedError("Cancelled")
+    cmd = [get_ffmpeg(), "-hide_banner", "-nostats",
+           "-ss", f"{start_sec:.3f}", "-t", f"{duration:.3f}", "-i", str(src),
+           "-vn", "-af", f"{AUDIO_PRE_CHAIN},loudnorm={LOUDNORM_TARGET}:print_format=json",
+           "-f", "null", "-"]
+    try:
+        process = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        while True:
+            try:
+                _, stderr = process.communicate(timeout=0.5)
+                break
+            except subprocess.TimeoutExpired:
+                if job is not None and job.get("state") == "cancelled":
+                    process.terminate()
+                    raise InterruptedError("Cancelled")
+    except InterruptedError:
+        raise
+    except Exception:
+        return None
+    if process.returncode != 0:
+        return None
+    # Das JSON steht am Ende der FFmpeg-Ausgabe.
+    start = stderr.rfind("{")
+    end = stderr.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        measured = json.loads(stderr[start:end + 1])
+        values = {k: float(measured[k]) for k in
+                  ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")}
+    except Exception:
+        return None
+    if not all(math.isfinite(v) for v in values.values()):
+        return None
+    # Praktisch stille Spur: Loudnorm würde nur Rauschen hochziehen.
+    if values["input_i"] <= -60.0:
+        return None
+    return values
+
+
+def build_audio_filter(src, start_sec, duration, job=None, fade_in=0.4, fade_out=0.6):
+    """Audio-Filterkette fürs Rendering oder None, wenn die Quelle stumm ist.
+
+    Mit Mastering: Hochpass + Kompression + Zwei-Pass-Loudnorm auf
+    -14 LUFS (linear, wenn möglich) + Fades. Ohne Mastering bleiben nur
+    die Fades, damit Anfang/Ende nicht hart einsetzen.
+    """
+    if not has_audio_stream(src):
+        return None
+    fades = _audio_fades(duration, fade_in, fade_out)
+    if not get_settings().get("audio_mastering_enabled", True):
+        return ",".join(fades) if fades else "anull"
+    if job is not None:
+        job["msg"] = "Audio wird vermessen (Lautheit) …"
+    measured = _measure_loudness(src, start_sec, duration, job=job)
+    if measured is None:
+        # Messung fehlgeschlagen/still: nur Vor-Kette + Fades, kein Abbruch.
+        return ",".join([AUDIO_PRE_CHAIN, "aresample=48000"] + fades)
+    loudnorm = (
+        f"loudnorm={LOUDNORM_TARGET}"
+        f":measured_I={measured['input_i']:.2f}"
+        f":measured_TP={measured['input_tp']:.2f}"
+        f":measured_LRA={measured['input_lra']:.2f}"
+        f":measured_thresh={measured['input_thresh']:.2f}"
+        f":offset={measured['target_offset']:.2f}"
+        ":linear=true"
+    )
+    return ",".join([AUDIO_PRE_CHAIN, loudnorm, "aresample=48000"] + fades)
+
+
+def video_fade_filter(duration, fade_in=0.4, fade_out=0.6):
+    if not duration or duration <= 2.0:
+        return ""
+    parts = [f"fade=t=in:st=0:d={fade_in:.2f}"]
+    if duration > fade_out + fade_in:
+        parts.append(f"fade=t=out:st={max(0.0, duration - fade_out):.2f}:d={fade_out:.2f}")
+    return "," + ",".join(parts)
 
 
 def probe(f):
@@ -212,7 +367,7 @@ def build_vertical_filter(src, d, clip_start, clip_dur):
                     return media_ai.vertical_crop_filter(centers, 1080)
         except Exception:
             pass
-    return "crop=ih*9/16:ih:(iw-ow)/2:0,scale=1080:1920,setsar=1"
+    return "crop=ih*9/16:ih:(iw-ow)/2:0,scale=1080:1920:flags=lanczos,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
 
 
 def render_short_clip(src, d, out_short, chosen_cand, total_dur, job, ui_lang, start_pct=76, end_pct=92):
@@ -224,28 +379,61 @@ def render_short_clip(src, d, out_short, chosen_cand, total_dur, job, ui_lang, s
         if span >= 5.0:
             requested_dur = min(60.0, span)
     clip_dur = min(requested_dur or 60.0, max(5.0, total_dur - clip_start))
+    profile = get_quality_profile()
+    # Shorts: kein Video-Fade (erster Frame muss sofort sitzen), nur kurze
+    # Audio-Fades gegen Klicken; Lautheit wie bei der Langversion.
+    audio_filter = build_audio_filter(src, clip_start, clip_dur, job=job, fade_in=0.05, fade_out=0.3)
+    audio_args = (["-af", audio_filter] if audio_filter else []) + audio_encode_args(profile)
     if chosen_cand and chosen_cand.get("use_brand_overlay"):
         overlay_img = d / Path(chosen_cand["patched_slide_file"]).name if chosen_cand.get("patched_slide_file") else (d / "short_brand_layer.jpg")
         if not overlay_img.exists():
             render_brand_short_overlay_image(chosen_cand.get("label", ""), chosen_cand.get("text", ""), overlay_img)
-        cmd = [ff, "-y", "-loop", "1", "-framerate", "25", "-t", f"{clip_dur}", "-i", str(overlay_img), "-ss", f"{clip_start}", "-t", f"{clip_dur}", "-i", str(src), "-map", "0:v", "-map", "1:a?", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-c:a", "aac", "-movflags", "+faststart", str(out_short)]
+        cmd = [ff, "-y", "-loop", "1", "-framerate", "25", "-t", f"{clip_dur}", "-i", str(overlay_img), "-ss", f"{clip_start}", "-t", f"{clip_dur}", "-i", str(src), "-map", "0:v", "-map", "1:a?"] + video_encode_args(profile) + audio_args + ["-movflags", "+faststart", str(out_short)]
     else:
         vf = build_vertical_filter(src, d, clip_start, clip_dur)
-        cmd = [ff, "-y", "-ss", f"{clip_start}", "-t", f"{clip_dur}", "-i", str(src), "-vf", vf, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-c:a", "aac", "-movflags", "+faststart", str(out_short)]
+        cmd = [ff, "-y", "-ss", f"{clip_start}", "-t", f"{clip_dur}", "-i", str(src), "-vf", vf] + video_encode_args(profile) + audio_args + ["-movflags", "+faststart", str(out_short)]
     run_ffmpeg_with_logging(cmd, job, get_msg(ui_lang, "rendering_short"), start_pct, end_pct, total_duration=clip_dur)
+
+
+def long_video_filter(src, duration):
+    """16:9-Filter: bei 16:9-Quellen direkt skalieren, sonst unscharfer
+    Hintergrund aus dem Video selbst statt schwarzer Balken."""
+    fades = video_fade_filter(duration)
+    size = probe_video_size(src)
+    if size and abs(size[0] / max(1, size[1]) - 16 / 9) < 0.02:
+        return ("[0:v]scale=1920:1080:flags=lanczos,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709" + fades + "[vout]")
+    return (
+        "[0:v]split=2[bg][fg];"
+        "[bg]scale=1920:1080:force_original_aspect_ratio=increase:flags=lanczos,"
+        "crop=1920:1080,boxblur=24:6,eq=brightness=-0.08:saturation=0.85[bgb];"
+        "[fg]scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos[fgs];"
+        "[bgb][fgs]overlay=(W-w)/2:(H-h)/2,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709" + fades + "[vout]"
+    )
 
 
 def render_long_video(src, out_main, trim_start, active_dur, job, ui_lang, start_pct=10, end_pct=74):
     ff = get_ffmpeg()
-    fit_full = "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p"
-    enc_fast = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"]
-    run_ffmpeg_with_logging([ff, "-y", "-ss", f"{trim_start}", "-t", f"{active_dur}", "-i", str(src), "-vf", fit_full, "-r", "25"] + enc_fast + [str(out_main)], job, get_msg(ui_lang, "rendering_split"), start_pct, end_pct, total_duration=active_dur)
+    profile = get_quality_profile()
+    audio_filter = build_audio_filter(src, trim_start, active_dur, job=job)
+    # Keine erzwungene Framerate mehr: die Original-Framerate bleibt erhalten,
+    # sonst ruckelt es bei 30/50-fps-Aufnahmen.
+    cmd = [ff, "-y", "-ss", f"{trim_start}", "-t", f"{active_dur}", "-i", str(src),
+           "-filter_complex", long_video_filter(src, active_dur),
+           "-map", "[vout]", "-map", "0:a?"]
+    cmd += video_encode_args(profile)
+    if audio_filter:
+        cmd += ["-af", audio_filter] + audio_encode_args(profile)
+    cmd += ["-movflags", "+faststart", str(out_main)]
+    run_ffmpeg_with_logging(cmd, job, get_msg(ui_lang, "rendering_split"), start_pct, end_pct, total_duration=active_dur)
 
 
 def apply_long_slide_overlay(src_long, slide_img, start_sec, end_sec, job, start_pct=15, end_pct=70):
     ff = get_ffmpeg()
+    profile = get_quality_profile()
     tmp_out = OUT / "Sermon_Longversion_16x9_patched.mp4"
-    vf = f"[1:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,format=rgba[ov];[0:v][ov]overlay=0:0:enable='between(t,{start_sec},{end_sec})'[vout]"
-    cmd = [ff, "-y", "-i", str(src_long), "-loop", "1", "-i", str(slide_img), "-filter_complex", vf, "-map", "[vout]", "-map", "0:a?", "-c:v", "libx264", "-preset", "fast", "-crf", "22", "-c:a", "copy", "-movflags", "+faststart", str(tmp_out)]
+    vf = f"[1:v]scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,format=rgba[ov];[0:v][ov]overlay=0:0:enable='between(t,{start_sec},{end_sec})',format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709[vout]"
+    # Audio bleibt kopiert: sie wurde beim Rendern der Langversion bereits
+    # gemastert und darf nicht noch einmal durch die Kette laufen.
+    cmd = [ff, "-y", "-i", str(src_long), "-loop", "1", "-i", str(slide_img), "-filter_complex", vf, "-map", "[vout]", "-map", "0:a?"] + video_encode_args(profile) + ["-c:a", "copy", "-movflags", "+faststart", str(tmp_out)]
     run_ffmpeg_with_logging(cmd, job, "Blende fehlende Folie in 16:9 ein...", start_pct, end_pct, total_duration=end_sec - start_sec)
     shutil.move(str(tmp_out), str(src_long))

@@ -355,6 +355,53 @@ def _run_subjob(parent_job, sub_jid, fn, payload, start_pct, end_pct):
     return sub_job
 
 
+def compute_agent_trim(session_dir, duration):
+    """Schnittpunkte für den Agenten bestimmen.
+
+    Mit intelligentem Trim (Standard) kommen Anfang/Ende aus dem
+    Transkript: erster gesprochener Satz minus Reserve, letzter plus
+    Reserve – statt pauschal 15 s vorne und 10 s hinten abzuschneiden,
+    was Begrüßung/Schlusssegen treffen oder Leerlauf stehen lassen kann.
+    Sicherheitsgrenzen: höchstens 120 s vorne bzw. 180 s hinten werden
+    entfernt, und die verbleibende Länge muss plausibel sein. Ohne
+    Transkript oder bei deaktivierter Einstellung gilt das alte Verhalten.
+    """
+    duration = float(duration or 0.0)
+    fallback = {
+        "start_sec": 15.0 if duration > 90 else 0.0,
+        "end_sec": max(10.0, duration - 10.0) if duration > 90 else duration,
+        "source": "agent",
+    }
+    if duration <= 90 or not get_settings().get("smart_trim_enabled", True):
+        return fallback
+    words_file = Path(session_dir) / "words.json"
+    try:
+        words = json.loads(words_file.read_text(encoding="utf-8"))
+        starts = [float(w["start"]) for w in words if w.get("start") is not None]
+        ends = [float(w["end"]) for w in words if w.get("end") is not None]
+    except Exception:
+        return fallback
+    if not starts or not ends:
+        return fallback
+    speech_start, speech_end = min(starts), max(ends)
+    start_sec = max(0.0, min(speech_start - 0.8, 120.0))
+    end_sec = min(duration, max(speech_end + 1.2, duration - 180.0))
+    if start_sec < 0.3:
+        start_sec = 0.0
+    # Plausibilität: Es muss der überwiegende Teil der Aufnahme übrig
+    # bleiben, sonst war das Transkript vermutlich unvollständig.
+    if end_sec - start_sec < max(60.0, duration * 0.5):
+        return fallback
+    return {
+        "start_sec": round(start_sec, 2),
+        "end_sec": round(end_sec, 2),
+        "source": "agent_smart",
+        "speech_start_sec": round(speech_start, 2),
+        "speech_end_sec": round(speech_end, 2),
+    }
+
+
+
 def run_agent_workflow_job(p):
     sid, job, d, ui_lang = p["sid"], JOBS[p["jid"]], WORK / p["sid"], p.get("ui_lang", "de")
     settings = get_settings()
@@ -377,7 +424,7 @@ def run_agent_workflow_job(p):
         slides_detected = len(slide_hits) > 0
         if src:
             dur = probe(src)
-            plan["trim"] = {"start_sec": 15.0 if dur > 90 else 0.0, "end_sec": max(10.0, dur - 10.0) if dur > 90 else dur, "source": "agent"}
+            plan["trim"] = compute_agent_trim(d, dur)
         brand = get_brand()
         topic = derive_topic_from_segments(plan.get("segments"), church_name=brand.get("church_name") or "Predigt", custom_tags=custom_tags)
         yt_assist = build_youtube_assist({"ui_lang": ui_lang, "title": topic, "prompt": p.get("prompt") or "", "custom_addition": p.get("custom_addition") or ""})
