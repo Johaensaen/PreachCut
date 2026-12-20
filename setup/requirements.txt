@@ -2,7 +2,7 @@ numpy<2
 imageio-ffmpeg
 faster-whisper>=1.1.0
 av>=13,<16
-gpt4all
+gpt4all>=2.8.2
 opencv-python-headless
 pillow
 python-docx

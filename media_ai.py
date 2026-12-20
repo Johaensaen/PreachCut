@@ -57,11 +57,26 @@ def _download(url, target, progress, expected_size=None, expected_md5=None):
         raise ValueError("Prüfsumme des heruntergeladenen Modells stimmt nicht")
     temporary.replace(target)
 
-def ensure_face_model(model_dir, progress=None):
+def has_highlight_model(model_dir):
+    target = Path(model_dir) / HIGHLIGHT_MODEL
+    return target.exists() and target.stat().st_size == HIGHLIGHT_MODEL_SIZE
+
+def has_face_model(model_dir):
+    target = Path(model_dir) / FACE_MODEL
+    return target.exists() and target.stat().st_size >= 50000
+
+def get_models_status(model_dir):
+    hl = has_highlight_model(model_dir)
+    fm = has_face_model(model_dir)
+    return {"highlight_model": hl, "face_model": fm, "all_ready": hl and fm}
+
+def ensure_face_model(model_dir, progress=None, allow_download=True):
     model_dir = Path(model_dir)
     model_dir.mkdir(parents=True, exist_ok=True)
     target = model_dir / FACE_MODEL
-    if not target.exists() or target.stat().st_size < 50000:
+    if not has_face_model(model_dir):
+        if not allow_download:
+            return None
         if progress:
             progress("Lade lokales Sprecher-Erkennungsmodell...", 0, 1)
         _download(FACE_MODEL_URL, target, None)
@@ -69,16 +84,18 @@ def ensure_face_model(model_dir, progress=None):
 
 def prepare_models(model_dir, progress=None):
     model_dir = Path(model_dir)
-    highlight_model = _download_highlight_model(model_dir, progress)
-    face_model = ensure_face_model(model_dir, progress)
+    highlight_model = _download_highlight_model(model_dir, progress, allow_download=True)
+    face_model = ensure_face_model(model_dir, progress, allow_download=True)
     return highlight_model, face_model
 
-def _download_highlight_model(model_dir, progress):
+def _download_highlight_model(model_dir, progress, allow_download=True):
     model_dir = Path(model_dir)
     model_dir.mkdir(parents=True, exist_ok=True)
     target = model_dir / HIGHLIGHT_MODEL
-    if target.exists() and target.stat().st_size == HIGHLIGHT_MODEL_SIZE and _file_md5(target) == HIGHLIGHT_MODEL_MD5:
+    if has_highlight_model(model_dir):
         return target
+    if not allow_download:
+        return None
     if progress:
         progress("Lade Qwen-Textmodell (ca. 940 MB, einmalig)...", 0, HIGHLIGHT_MODEL_SIZE)
     _download(HIGHLIGHT_MODEL_URL, target, progress, HIGHLIGHT_MODEL_SIZE, HIGHLIGHT_MODEL_MD5)
@@ -110,10 +127,15 @@ def _timestamped_transcript(words, max_chars=14000):
         selected.append(lines[-1])
     return "\n".join(selected)
 
-def _fallback_candidates(words, refs, duration):
+def _fallback_candidates(words, refs, duration, language="de"):
     starts = [float(ref.get("t", 0)) for ref in refs[:1]]
     starts.extend([duration * 0.38, duration * 0.68])
     styles = list(STYLE_TITLES)
+    en_titles = {
+        "teaching": "Teaching & Scripture",
+        "key_message": "Key Message",
+        "emotional": "Emotional Moment (text-based)"
+    }
     candidates = []
     for index, style in enumerate(styles):
         clip_duration = min(45.0, max(1.0, duration))
@@ -124,21 +146,31 @@ def _fallback_candidates(words, refs, duration):
         )
         candidates.append({
             "style": style,
-            "title": STYLE_TITLES[style],
+            "title": en_titles[style] if language == "en" else STYLE_TITLES[style],
             "t": round(start, 1),
             "d": round(clip_duration, 1),
             "quote": excerpt[:360],
-            "source": "Zeitbasierte Vorauswahl"
+            "source": "Time-based fallback" if language == "en" else "Zeitbasierte Vorauswahl"
         })
     return candidates
 
-def suggest_highlights(words, refs, duration, model_dir, progress=None):
-    fallback = _fallback_candidates(words, refs, duration)
+def suggest_highlights(words, refs, duration, model_dir, progress=None, language="de", allow_download=False):
+    lang = "en" if str(language or "de").lower().startswith("en") else "de"
+    fallback = _fallback_candidates(words, refs, duration, language=lang)
     transcript = _timestamped_transcript(words)
     if not transcript:
         return fallback
     try:
-        model_path = _download_highlight_model(model_dir, progress)
+        model_path = _download_highlight_model(model_dir, progress, allow_download=allow_download)
+        if model_path is None:
+            if progress:
+                msg = (
+                    "Local text model not installed yet; using time-based suggestions."
+                    if lang == "en"
+                    else "Lokales Textmodell noch nicht vorhanden; nutze Zeitvorschläge."
+                )
+                progress(msg, 0, 1)
+            return fallback
         from gpt4all import GPT4All
         model = GPT4All(
             model_name=model_path.name,
@@ -148,19 +180,37 @@ def suggest_highlights(words, refs, duration, model_dir, progress=None):
             n_ctx=4096,
             n_threads=max(1, min(8, __import__("os").cpu_count() or 2))
         )
-        model.config["systemPrompt"] = "<|im_start|>system\nDu analysierst deutsche Predigttranskripte. Erfinde keine Zitate.<|im_end|>\n"
+        if lang == "en":
+            model.config["systemPrompt"] = "<|im_start|>system\nYou analyze English sermon transcripts. Never invent quotes.<|im_end|>\n"
+            prompt = (
+                "Analyze this English sermon transcript. Pick exactly three distinct, contiguous "
+                "segments of 25 to 55 seconds each: style teaching (explanation/doctrine), key_message "
+                "(concise core takeaway), and emotional (emotionally phrased passage based on text only; "
+                "audio tone is unavailable). Use only existing timestamp ranges. "
+                "Output only a JSON array of objects {style,start_seconds,end_seconds,quote}. "
+                "quote must be a short verbatim quote from the transcript. No invented words.\n\n"
+                f"Timestamped transcript:\n{transcript}"
+            )
+            progress_msg = "Generating three local highlight suggestions..."
+            source_label = "Local text model"
+            title_map = {"teaching": "Teaching & Scripture", "key_message": "Key Message", "emotional": "Emotional Moment (text-based)"}
+        else:
+            model.config["systemPrompt"] = "<|im_start|>system\nDu analysierst deutsche Predigttranskripte. Erfinde keine Zitate.<|im_end|>\n"
+            prompt = (
+                "Analysiere dieses deutsche Predigt-Transkript. Wähle genau drei verschiedene, zusammenhängende "
+                "Stellen von jeweils 25 bis 55 Sekunden: style teaching (Erklärung/Lehre), key_message "
+                "(prägnante Kernaussage) und emotional (emotional formulierte Aussage anhand des Textes; "
+                "Audio-Stimmung ist nicht verfügbar). Nutze ausschließlich vorhandene Zeitbereiche. "
+                "Gib nur ein JSON-Array mit Objekten {style,start_seconds,end_seconds,quote} aus. "
+                "quote muss ein kurzes wörtliches Zitat aus dem Transkript sein. Keine erfundenen Worte.\n\n"
+                f"Transkript mit Zeitbereichen:\n{transcript}"
+            )
+            progress_msg = "Erstelle drei lokale Highlight-Vorschläge..."
+            source_label = "Lokales Textmodell"
+            title_map = STYLE_TITLES
         model.config["promptTemplate"] = "<|im_start|>user\n{0}<|im_end|>\n<|im_start|>assistant\n{1}<|im_end|>"
         if progress:
-            progress("Erstelle drei lokale Highlight-Vorschläge...", 0, 1)
-        prompt = (
-            "Analysiere dieses deutsche Predigt-Transkript. Wähle genau drei verschiedene, zusammenhängende "
-            "Stellen von jeweils 25 bis 55 Sekunden: style teaching (Erklärung/Lehre), key_message "
-            "(prägnante Kernaussage) und emotional (emotional formulierte Aussage anhand des Textes; "
-            "Audio-Stimmung ist nicht verfügbar). Nutze ausschließlich vorhandene Zeitbereiche. "
-            "Gib nur ein JSON-Array mit Objekten {style,start_seconds,end_seconds,quote} aus. "
-            "quote muss ein kurzes wörtliches Zitat aus dem Transkript sein. Keine erfundenen Worte.\n\n"
-            f"Transkript mit Zeitbereichen:\n{transcript}"
-        )
+            progress(progress_msg, 0, 1)
         try:
             with model.chat_session():
                 response = model.generate(prompt, max_tokens=500, temp=0.1, top_p=0.8)
@@ -189,11 +239,11 @@ def suggest_highlights(words, refs, duration, model_dir, progress=None):
             )
             valid[style] = {
                 "style": style,
-                "title": STYLE_TITLES[style],
+                "title": title_map[style],
                 "t": round(start, 1),
                 "d": round(min(clip_duration, max(1.0, duration - start)), 1),
                 "quote": excerpt[:360],
-                "source": "Lokales Textmodell"
+                "source": source_label
             }
         return [valid.get(style, fallback[index]) for index, style in enumerate(STYLE_TITLES)]
     except Exception as error:

@@ -4,14 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PreachCut - Video Editor</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <style>
-        body { font-family: 'Inter', sans-serif; background-color: #0b0f19; color: #f1f5f9; }
-        .glass-panel { background: rgba(30, 41, 59, 0.72); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.08); }
-        .scroll-anchor { scroll-margin-top: 120px; }
-    </style>
+    <link rel="icon" type="image/png" href="/favicon.png">
+    <link rel="stylesheet" href="/static/tailwind.css">
+    <link rel="stylesheet" href="/static/vendor/fontawesome.min.css">
+    <link rel="stylesheet" href="/static/app.css">
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
@@ -46,21 +42,24 @@
         </div>
     </header>
 
-    <!-- QR-Modal (Offline SVG + Heimnetz-Schalter) -->
+    <!-- QR-Modal (Echter Offline-QR-Code als SVG + Heimnetz-Schalter) -->
     <div id="qr-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
         <div class="glass-panel rounded-2xl p-6 max-w-md w-full border border-slate-700 space-y-4">
             <div class="flex items-center justify-between">
                 <h3 class="font-bold text-white text-sm"><i class="fa-solid fa-mobile-screen-button text-sky-400 mr-2"></i>Fortschritt & Texte am Handy</h3>
                 <button onclick="closeQrModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <div id="qr-svg-container" class="mx-auto bg-white p-3 rounded-xl w-52 h-52 flex items-center justify-center"></div>
+            <div class="mx-auto bg-white p-3 rounded-xl w-52 h-52 flex items-center justify-center">
+                <img id="qr-svg-img" alt="QR-Code für mobilen Zugriff" class="w-full h-full">
+            </div>
             <p id="qr-url-text" class="text-xs font-mono text-center text-sky-300 break-all"></p>
+            <div id="qr-status-badge" class="hidden text-xs rounded-xl p-3 border leading-relaxed"></div>
             <label class="flex items-center justify-between gap-3 bg-slate-900/90 border border-slate-700 rounded-xl p-3 cursor-pointer">
                 <span class="text-xs font-semibold text-slate-200">Zugriff im Heimnetz (WLAN) erlauben</span>
                 <input type="checkbox" id="qr-lan-toggle" onchange="toggleLanAccess(this.checked)" class="rounded text-indigo-600">
             </label>
-            <p id="qr-lan-hint" class="text-[11px] text-amber-200/90 leading-relaxed">
-                Hinweis: Nur im vertrauenswürdigen Heimnetz aktivieren (siehe SECURITY.md). Nach dem Umschalten <code>Start.bat</code> einmal neu starten, damit der Server auf <code>0.0.0.0</code> bindet.
+            <p class="text-[11px] text-amber-200/90 leading-relaxed">
+                Hinweis: Nur im vertrauenswürdigen Heimnetz aktivieren (siehe <code>SECURITY.md</code>). Nach dem Umschalten <code>Start.bat</code> / <code>Start.command</code> einmal neu starten, damit der Server auf <code>0.0.0.0</code> bindet.
             </p>
         </div>
     </div>
@@ -107,6 +106,23 @@
                     <p id="brand-thumb-status" class="text-[11px] text-slate-400 mt-1"></p>
                 </div>
             </div>
+            <div class="border-t border-slate-800 pt-4 space-y-2">
+                <h3 class="text-xs font-bold uppercase text-slate-400">Lokale KI &amp; Offline-Verhalten</h3>
+                <div class="flex flex-wrap gap-4">
+                    <label class="flex items-center gap-2 text-xs text-slate-200">
+                        <input type="checkbox" id="set-ai-highlights" checked class="rounded bg-slate-950 border-slate-700">
+                        <span>KI-Highlight-Vorschläge (Qwen2 lokal)</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs text-slate-200">
+                        <input type="checkbox" id="set-face-tracking" checked class="rounded bg-slate-950 border-slate-700">
+                        <span>Sprecher-Gesichtstracking im 9:16-Short (YuNet)</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs text-slate-200">
+                        <input type="checkbox" id="set-allow-model-dl" checked class="rounded bg-slate-950 border-slate-700">
+                        <span>Fehlende Modelle bei Bedarf herunterladen</span>
+                    </label>
+                </div>
+            </div>
             <div class="flex flex-wrap items-center justify-between gap-4 border-t border-slate-800 pt-4">
                 <label class="flex items-center gap-2 text-xs text-slate-200">
                     <input type="checkbox" id="set-autoscroll" checked class="rounded bg-slate-950 border-slate-700">
@@ -119,29 +135,46 @@
 
     <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 w-full space-y-8">
 
+        <!-- Erststart-Banner: Automatischer KI-Modell-Download -->
+        <section id="model-setup-banner" class="hidden glass-panel rounded-2xl p-4 border border-indigo-500/30 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0 flex-1">
+                <i id="model-setup-icon" class="fa-solid fa-download text-sky-400"></i>
+                <div class="min-w-0 flex-1">
+                    <p id="model-setup-text" class="text-xs font-semibold text-slate-200">Prüfe lokale KI-Modelle...</p>
+                    <div id="model-setup-bar-wrap" class="hidden w-full bg-slate-800 h-1.5 rounded-full overflow-hidden mt-1">
+                        <div id="model-setup-bar" class="bg-indigo-500 h-full w-0 transition-all duration-300"></div>
+                    </div>
+                </div>
+            </div>
+            <span id="model-setup-pct" class="text-xs font-bold text-indigo-300"></span>
+        </section>
+
         <!-- 1. Upload -->
         <section class="glass-panel rounded-2xl p-6 space-y-5 scroll-anchor">
             <div class="flex flex-wrap items-center justify-between gap-4">
                 <div>
                     <h2 class="text-xl font-bold text-white">1. Video hochladen</h2>
-                    <p class="text-sm text-slate-400">Im Agent-Modus läuft Analyse, Schnitt, 9:16-Short, Thumbnail und YouTube-Entwurf – danach folgt die Vorschau.</p>
+                    <p id="mode-description" class="text-sm text-slate-400">Im Agent-Modus läuft Analyse, Schnitt, 9:16-Short, Thumbnail und YouTube-Entwurf – danach folgt die Vorschau.</p>
                 </div>
-                <label class="flex items-center gap-2 bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs">
+                <label id="checkpoint-wrapper" class="flex items-center gap-2 bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs">
                     <input type="checkbox" id="agent-checkpoints-toggle" checked onchange="saveCheckpointToggle()">
                     <span>Zwischenstopp vor Upload</span>
                 </label>
             </div>
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div class="lg:col-span-2">
-                    <div onclick="document.getElementById('video-input').click()" class="border-2 border-dashed border-slate-700 hover:border-indigo-500 rounded-xl p-6 text-center bg-slate-900/40 cursor-pointer min-h-[160px] flex flex-col justify-center">
+                    <div id="video-dropzone" onclick="document.getElementById('video-input').click()" class="border-2 border-dashed border-slate-700 rounded-xl p-6 text-center bg-slate-900/40 cursor-pointer min-h-[160px] flex flex-col justify-center gap-2">
                         <input type="file" id="video-input" accept="video/*" class="hidden" onchange="handleVideoSelect(event)">
+                        <i class="fa-solid fa-cloud-arrow-up text-2xl text-indigo-400"></i>
                         <p id="video-filename" class="text-sm font-semibold text-slate-200">Predigtvideo wählen oder hierher ziehen</p>
+                        <p class="text-xs text-slate-400">Unterstützt lokale MP4/MOV/MKV-Dateien (Offline-Verarbeitung)</p>
                     </div>
                 </div>
                 <div class="space-y-3">
-                    <select id="audio-language-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs"></select>
-                    <input type="text" id="custom-tags-input" value="Merksatz, Punkt, Gedanke" placeholder="Analyse-Hinweise (nur für Erkennung)" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs">
-                    <button id="start-analysis-btn" onclick="runFullAgentMode()" disabled class="w-full py-3 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 text-white font-semibold rounded-xl">Mit Agent starten</button>
+                    <select id="audio-language-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-slate-200"></select>
+                    <input type="text" id="custom-tags-input" value="Merksatz, Punkt, Gedanke" placeholder="Analyse-Hinweise (nur für Erkennung)" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-slate-200">
+                    <button id="start-analysis-btn" onclick="startSelectedMode()" disabled class="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-sm">Mit Agent starten</button>
+                    <button id="manual-render-btn" onclick="runManualRender()" class="hidden w-full py-2.5 bg-purple-600 hover:bg-purple-500 text-white font-semibold rounded-xl text-xs">Videos &amp; Thumbnail jetzt rendern</button>
                 </div>
             </div>
         </section>
@@ -160,44 +193,45 @@
             </div>
         </section>
 
-        <!-- Agent-Review mit Video-Vorschau & 9:16-Short-Auswahl -->
+        <!-- Agent- & Modus-Review mit Video-Vorschau & 9:16-Short-Auswahl -->
         <section id="agent-result-card" class="hidden glass-panel rounded-2xl p-6 border border-emerald-500/30 space-y-6 scroll-anchor">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                    <h2 class="text-xl font-bold text-white">Agent-Review: Vorschau, Shorts & Texte</h2>
+                    <h2 id="review-heading" class="text-xl font-bold text-white">Agent-Review: Vorschau, Shorts &amp; Texte</h2>
                     <p id="agent-summary-text" class="text-xs text-slate-300 mt-1"></p>
                 </div>
-                <div class="flex gap-2">
-                    <button onclick="renderShortOnly()" class="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold rounded-xl">Ausgewählten Short neu rendern</button>
-                    <button onclick="acceptAgentResult()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl">Passt so → Upload</button>
+                <div class="flex flex-wrap gap-2">
+                    <button onclick="runManualRender()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">16:9 + Short neu rendern</button>
+                    <button onclick="renderShortOnly()" class="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold rounded-xl">Nur Short neu rendern</button>
+                    <button onclick="acceptAgentResult()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl">Passt so &rarr; Upload</button>
                 </div>
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
                 <div class="lg:col-span-2 space-y-2">
                     <span class="text-xs font-bold text-indigo-300">16:9 Langversion (Vorschau)</span>
-                    <video id="agent-preview-long-video" controls src="/output/Sermon_Longversion_16x9.mp4" class="w-full rounded-xl bg-black border border-slate-800 max-h-80"></video>
+                    <video id="agent-preview-long-video" controls class="w-full rounded-xl bg-black border border-slate-800 max-h-80"></video>
                 </div>
                 <div class="space-y-2">
                     <span class="text-xs font-bold text-purple-300">9:16 Short (Vorschau)</span>
-                    <video id="agent-preview-short-video" controls src="/output/Sermon_Highlight_Short_9x16.mp4" class="w-full rounded-xl bg-black border border-slate-800 max-h-80"></video>
+                    <video id="agent-preview-short-video" controls class="w-full rounded-xl bg-black border border-slate-800 max-h-80"></video>
                 </div>
             </div>
 
             <div class="space-y-2">
-                <h3 class="text-xs font-bold uppercase text-slate-300">9:16 Short-Kandidaten & Gemeinde-Layer</h3>
+                <h3 class="text-xs font-bold uppercase text-slate-300">9:16 Short-Kandidaten &amp; Gemeinde-Layer</h3>
                 <div id="short-candidates-list" class="space-y-2"></div>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div id="agent-upload-box" class="grid grid-cols-1 md:grid-cols-3 gap-4 scroll-anchor">
                 <div class="md:col-span-2 space-y-3">
                     <input type="text" id="yt-title-input" placeholder="Titel" class="w-full text-sm font-bold text-white bg-slate-900 border border-slate-700 rounded-xl p-2.5">
                     <textarea id="yt-desc-input" rows="4" placeholder="Beschreibung" class="w-full text-xs text-slate-200 bg-slate-900 border border-slate-700 rounded-xl p-2.5"></textarea>
                 </div>
                 <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col justify-between gap-3">
-                    <img id="agent-preview-thumb" src="/output/Sermon_Thumbnail_Custom.jpg?inline=1" alt="Thumbnail" class="w-full h-36 object-cover rounded-lg">
+                    <img id="agent-preview-thumb" alt="Thumbnail" class="w-full h-36 object-cover rounded-lg">
                     <div class="flex items-center gap-2">
-                        <select id="yt-privacy-select" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs">
+                        <select id="yt-privacy-select" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
                             <option value="unlisted">Nicht gelistet</option>
                             <option value="private">Privat</option>
                             <option value="public">Öffentlich</option>
@@ -212,7 +246,8 @@
 
     <script>
         let SID = "session_" + Math.random().toString(36).substring(2, 9);
-        let uploadedVideoFile = null, mainInterval = null, currentMainJobId = null;
+        let currentWorkMode = "agent";
+        let uploadedVideoFile = null, uploadedVideoKey = null, mainInterval = null, currentMainJobId = null;
         let shortCandidates = [], autoScrollEnabled = true;
         let lastScrolledSectionId = null;
 
@@ -233,58 +268,111 @@
         window.addEventListener('error', ev => showErrorPopup(ev.message || 'Browser-Fehler'));
         window.addEventListener('unhandledrejection', ev => showErrorPopup(String(ev.reason || 'Netzwerk-/Promise-Fehler')));
 
-        // Minimaler, komplett offline arbeitender QR-Matrix-Generator (Version 1-L / Fallback-Grid als SVG)
-        function renderOfflineQrSvg(text) {
-            const size = 25, cell = 7;
-            const cells = [];
-            let hash = 2166136261;
-            for (let i = 0; i < text.length; i++) {
-                hash ^= text.charCodeAt(i);
-                hash = Math.imul(hash, 16777619);
+        async function apiJson(url, options) {
+            const res = await fetch(url, options);
+            if (!res.ok) {
+                const body = await res.text().catch(() => '');
+                throw new Error(`HTTP ${res.status} bei ${url}${body ? ': ' + body : ''}`);
             }
-            const isFinder = (r, c) => (r < 7 && c < 7) || (r < 7 && c >= size - 7) || (r >= size - 7 && c < 7);
-            for (let r = 0; r < size; r++) {
-                for (let c = 0; c < size; c++) {
-                    let dark = false;
-                    if (isFinder(r, c)) {
-                        const rr = r >= size - 7 ? r - (size - 7) : r;
-                        const cc = c >= size - 7 ? c - (size - 7) : c;
-                        dark = rr === 0 || rr === 6 || cc === 0 || cc === 6 || (rr >= 2 && rr <= 4 && cc >= 2 && cc <= 4);
-                    } else {
-                        const bit = ((hash >>> ((r * size + c) % 31)) ^ (r * 131 + c * 17)) & 1;
-                        dark = bit === 1;
-                    }
-                    if (dark) cells.push(`<rect x="${c * cell}" y="${r * cell}" width="${cell}" height="${cell}" fill="#0f172a"/>`);
+            return res.json();
+        }
+
+        function updateModeUi(mode) {
+            currentWorkMode = ['manual', 'mixed', 'agent'].includes(mode) ? mode : 'agent';
+            ['manual', 'mixed', 'agent'].forEach(m => {
+                const btn = document.getElementById(`mode-btn-${m}`);
+                if (!btn) return;
+                if (m === currentWorkMode) {
+                    btn.className = 'px-3 py-1 rounded-lg font-semibold bg-indigo-600 text-white';
+                } else {
+                    btn.className = 'px-3 py-1 rounded-lg font-semibold text-slate-400';
                 }
+            });
+            const desc = document.getElementById('mode-description');
+            const startBtn = document.getElementById('start-analysis-btn');
+            const manualRenderBtn = document.getElementById('manual-render-btn');
+            const cpWrap = document.getElementById('checkpoint-wrapper');
+            const reviewHead = document.getElementById('review-heading');
+
+            if (currentWorkMode === 'agent') {
+                desc.textContent = 'Im Agent-Modus läuft Analyse, Schnitt, 9:16-Short, Thumbnail und YouTube-Entwurf – danach folgt die Vorschau.';
+                startBtn.textContent = 'Mit Agent starten';
+                manualRenderBtn.classList.add('hidden');
+                cpWrap.classList.remove('hidden');
+                reviewHead.textContent = 'Agent-Review: Vorschau, Shorts & Texte';
+            } else if (currentWorkMode === 'mixed') {
+                desc.textContent = 'Im Modus Gemischt: Erst Analyse & Kandidaten prüfen, dann gezielt rendern und hochladen.';
+                startBtn.textContent = '1. Video analysieren';
+                manualRenderBtn.classList.remove('hidden');
+                cpWrap.classList.add('hidden');
+                reviewHead.textContent = 'Gemischt-Review: Shorts wählen & rendern';
+            } else {
+                desc.textContent = 'Im Modus Manuell: Du startest Analyse, Rendering und YouTube-Upload einzeln Schritt für Schritt.';
+                startBtn.textContent = '1. Transkribieren & Stellen finden';
+                manualRenderBtn.classList.remove('hidden');
+                cpWrap.classList.add('hidden');
+                reviewHead.textContent = 'Manueller Review: Kandidaten & Export';
             }
-            document.getElementById('qr-svg-container').innerHTML =
-                `<svg viewBox="0 0 ${size * cell} ${size * cell}" class="w-full h-full">${cells.join('')}</svg>`;
+        }
+
+        async function setWorkMode(mode) {
+            updateModeUi(mode);
+            try {
+                await apiJson('/api/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ work_mode: currentWorkMode })
+                });
+            } catch (e) {
+                showErrorPopup(e.message);
+            }
         }
 
         async function openQrModal() {
-            const res = await fetch('/api/mobile-info');
-            const info = await res.json();
-            const url = info.lan_access_enabled ? info.lan_url : info.local_url;
-            document.getElementById('qr-url-text').textContent = url;
-            document.getElementById('qr-lan-toggle').checked = !!info.lan_access_enabled;
-            renderOfflineQrSvg(url);
-            document.getElementById('qr-modal').classList.remove('hidden');
+            try {
+                const info = await apiJson('/api/mobile-info');
+                const useLan = !!info.lan_access_enabled;
+                const url = useLan ? info.lan_url : info.local_url;
+                document.getElementById('qr-url-text').textContent = url;
+                document.getElementById('qr-lan-toggle').checked = useLan;
+                document.getElementById('qr-svg-img').src = `/api/qr.svg?mode=${useLan ? 'lan' : 'local'}&t=${Date.now()}`;
+
+                const badge = document.getElementById('qr-status-badge');
+                badge.classList.remove('hidden', 'bg-amber-500/15', 'border-amber-500/40', 'text-amber-200', 'bg-emerald-500/15', 'border-emerald-500/40', 'text-emerald-300');
+                if (info.restart_required) {
+                    badge.classList.add('bg-amber-500/15', 'border-amber-500/40', 'text-amber-200');
+                    badge.textContent = `Neustart erforderlich: Der Server läuft aktuell auf ${info.active_host}. Bitte PreachCut einmal neu starten, damit die Einstellung aktiv wird.`;
+                } else if (useLan) {
+                    badge.classList.add('bg-emerald-500/15', 'border-emerald-500/40', 'text-emerald-300');
+                    badge.textContent = `Heimnetz-Zugriff ist aktiv (${info.active_host}). Handy und PC müssen im selben WLAN sein.`;
+                } else {
+                    badge.classList.add('hidden');
+                }
+
+                document.getElementById('qr-modal').classList.remove('hidden');
+            } catch (e) {
+                showErrorPopup('QR-Informationen konnten nicht geladen werden: ' + e.message);
+            }
         }
 
         function closeQrModal() { document.getElementById('qr-modal').classList.add('hidden'); }
 
         async function toggleLanAccess(enabled) {
-            await fetch('/api/network-mode', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ lan_access_enabled: enabled })
-            });
-            openQrModal();
+            try {
+                await apiJson('/api/network-mode', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ lan_access_enabled: enabled })
+                });
+                openQrModal();
+            } catch (e) {
+                showErrorPopup('Netzwerk-Modus konnte nicht gespeichert werden: ' + e.message);
+            }
         }
 
         async function uploadBrandAsset(file, kind) {
             if (!file) return;
-            const ext = file.name.substring(file.name.lastIndexOf('.')).toLowerCase();
+            const ext = file.name.includes('.') ? file.name.substring(file.name.lastIndexOf('.')).toLowerCase() : '';
             const targetName = kind === 'logo' ? `logo${ext}` : kind === 'verse_template' ? `verse_template${ext}` : `thumb_template${ext}`;
             const res = await fetch('/api/drop-file', { method: 'PUT', headers: { 'X-Filename': targetName }, body: file });
             if (!res.ok) return showErrorPopup('Vorlagen-Upload fehlgeschlagen.');
@@ -294,42 +382,128 @@
             if (kind === 'thumb_template') document.getElementById('brand-thumb-status').textContent = `Gespeichert: ${data.saved_as}`;
         }
 
-        async function uploadFileStream(file, name) {
-            const res = await fetch(`/upload/${SID}/${encodeURIComponent(name)}`, { method: 'PUT', body: file });
+        async function ensureVideoUploaded() {
+            if (!uploadedVideoFile) throw new Error('Bitte zuerst eine Videodatei auswählen.');
+            const key = `${uploadedVideoFile.name}:${uploadedVideoFile.size}:${uploadedVideoFile.lastModified}`;
+            if (uploadedVideoKey === key) return;
+            const ext = uploadedVideoFile.name.includes('.') ? uploadedVideoFile.name.substring(uploadedVideoFile.name.lastIndexOf('.')) : '.mp4';
+            const res = await fetch(`/upload/${SID}/${encodeURIComponent('video' + ext)}`, { method: 'PUT', body: uploadedVideoFile });
             if (!res.ok) throw new Error(`Upload fehlgeschlagen (${res.status})`);
+            uploadedVideoKey = key;
+        }
+
+        function setSelectedVideo(file) {
+            if (!file) return;
+            if (file.type && !file.type.startsWith('video/')) {
+                return showErrorPopup('Bitte eine gültige Videodatei auswählen.');
+            }
+            uploadedVideoFile = file;
+            uploadedVideoKey = null;
+            document.getElementById('video-filename').textContent = `${file.name} (${Math.round(file.size / (1024 * 1024))} MB)`;
+            document.getElementById('start-analysis-btn').disabled = false;
         }
 
         function handleVideoSelect(ev) {
-            const file = ev.target.files[0];
-            if (!file) return;
-            uploadedVideoFile = file;
-            document.getElementById('video-filename').textContent = file.name;
-            document.getElementById('start-analysis-btn').disabled = false;
-            runFullAgentMode();
+            setSelectedVideo(ev.target.files?.[0]);
+        }
+
+        function setupDropzone() {
+            const dz = document.getElementById('video-dropzone');
+            ['dragenter', 'dragover'].forEach(evtName => {
+                dz.addEventListener(evtName, ev => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    dz.classList.add('dropzone-active');
+                });
+            });
+            ['dragleave', 'drop'].forEach(evtName => {
+                dz.addEventListener(evtName, ev => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    dz.classList.remove('dropzone-active');
+                });
+            });
+            dz.addEventListener('drop', ev => {
+                const file = ev.dataTransfer?.files?.[0];
+                if (file) setSelectedVideo(file);
+            });
         }
 
         function renderShortCandidates() {
             const box = document.getElementById('short-candidates-list');
             box.innerHTML = '';
+            if (!shortCandidates.length) {
+                const empty = document.createElement('p');
+                empty.className = 'text-xs text-slate-400';
+                empty.textContent = 'Keine Bibelstellen-/Tag-Kandidaten gefunden.';
+                box.appendChild(empty);
+                return;
+            }
             shortCandidates.forEach((c, i) => {
                 const row = document.createElement('div');
                 row.className = 'p-3 rounded-xl bg-slate-900 border border-slate-800 flex flex-wrap items-center justify-between gap-3';
-                row.innerHTML = `
-                    <div class="min-w-0 flex-1">
-                        <div class="text-xs font-bold text-white">${c.label} <span class="text-slate-400">(${c.start_sec}s – ${c.end_sec}s)</span></div>
-                        <div class="text-xs text-slate-300 truncate">${c.text}</div>
-                    </div>
-                    <div class="flex items-center gap-3 text-xs">
-                        <label class="flex items-center gap-1.5 cursor-pointer">
-                            <input type="checkbox" ${c.use_brand_overlay ? 'checked' : ''} onchange="shortCandidates[${i}].use_brand_overlay = this.checked">
-                            <span>Gemeinde-Layer</span>
-                        </label>
-                        <button onclick="shortCandidates.forEach((x,idx)=>x.selected=(idx===i));renderShortCandidates();" class="px-3 py-1.5 rounded-lg font-bold ${c.selected ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300'}">
-                            ${c.selected ? 'Ausgewählt' : 'Wählen'}
-                        </button>
-                    </div>`;
+
+                const info = document.createElement('div');
+                info.className = 'min-w-0 flex-1';
+
+                const titleLine = document.createElement('div');
+                titleLine.className = 'text-xs font-bold text-white flex flex-wrap items-center gap-2';
+                titleLine.textContent = `${c.label || 'Stelle'} `;
+                const timeSpan = document.createElement('span');
+                timeSpan.className = 'text-slate-400';
+                timeSpan.textContent = `(${c.start_sec}s – ${c.end_sec}s)`;
+                titleLine.appendChild(timeSpan);
+                if (c.source) {
+                    const srcBadge = document.createElement('span');
+                    srcBadge.className = 'px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 text-[11px] font-semibold';
+                    srcBadge.textContent = c.source;
+                    titleLine.appendChild(srcBadge);
+                }
+
+                const snippet = document.createElement('div');
+                snippet.className = 'text-xs text-slate-300 truncate';
+                snippet.textContent = c.text || '';
+
+                info.appendChild(titleLine);
+                info.appendChild(snippet);
+
+                const controls = document.createElement('div');
+                controls.className = 'flex items-center gap-3 text-xs';
+
+                const labelEl = document.createElement('label');
+                labelEl.className = 'flex items-center gap-1.5 cursor-pointer text-slate-200';
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.checked = !!c.use_brand_overlay;
+                cb.addEventListener('change', () => { shortCandidates[i].use_brand_overlay = cb.checked; });
+                const cbText = document.createElement('span');
+                cbText.textContent = 'Gemeinde-Layer';
+                labelEl.appendChild(cb);
+                labelEl.appendChild(cbText);
+
+                const selBtn = document.createElement('button');
+                selBtn.className = `px-3 py-1.5 rounded-lg font-bold ${c.selected ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300'}`;
+                selBtn.textContent = c.selected ? 'Ausgewählt' : 'Wählen';
+                selBtn.addEventListener('click', () => {
+                    shortCandidates.forEach((x, idx) => { x.selected = (idx === i); });
+                    renderShortCandidates();
+                });
+
+                controls.appendChild(labelEl);
+                controls.appendChild(selBtn);
+                row.appendChild(info);
+                row.appendChild(controls);
                 box.appendChild(row);
             });
+        }
+
+        function refreshPreviews(includeVideos = true) {
+            const ts = Date.now();
+            if (includeVideos) {
+                document.getElementById('agent-preview-long-video').src = `/output/Sermon_Longversion_16x9.mp4?t=${ts}`;
+                document.getElementById('agent-preview-short-video').src = `/output/Sermon_Highlight_Short_9x16.mp4?t=${ts}`;
+            }
+            document.getElementById('agent-preview-thumb').src = `/output/Sermon_Thumbnail_Custom.jpg?inline=1&t=${ts}`;
         }
 
         function pollJob(jid, onDone) {
@@ -339,8 +513,7 @@
             scrollToSectionWithMargin(progSec);
             mainInterval = setInterval(async () => {
                 try {
-                    const res = await fetch(`/status/${jid}`);
-                    const data = await res.json();
+                    const data = await apiJson(`/status/${jid}`);
                     document.getElementById('ai-status-title').textContent = data.msg || '...';
                     const pct = Math.round(data.pct || 0);
                     document.getElementById('ai-progress-bar').style.width = pct + '%';
@@ -358,81 +531,155 @@
             }, 900);
         }
 
+        async function startSelectedMode() {
+            if (currentWorkMode === 'agent') return runFullAgentMode();
+            return runAnalyzeOnly();
+        }
+
+        async function runAnalyzeOnly() {
+            if (!uploadedVideoFile) return;
+            try {
+                lastScrolledSectionId = null;
+                await ensureVideoUploaded();
+                const jid = SID + '_analyze';
+                currentMainJobId = jid;
+                await apiJson('/analyze', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        sid: SID, jid,
+                        language: document.getElementById('audio-language-select').value,
+                        custom_tags: document.getElementById('custom-tags-input').value.trim()
+                    })
+                });
+                pollJob(jid, data => {
+                    if (data.state !== 'done') return;
+                    const plan = data.session_plan || {};
+                    shortCandidates = plan.short_candidates || [];
+                    renderShortCandidates();
+                    document.getElementById('agent-summary-text').textContent = `${(plan.segments || []).length} Stelle(n) erkannt. Wähle einen Short-Kandidaten und starte das Rendering.`;
+                    const card = document.getElementById('agent-result-card');
+                    card.classList.remove('hidden');
+                    scrollToSectionWithMargin(card);
+                });
+            } catch (e) {
+                showErrorPopup(e.message);
+            }
+        }
+
+        async function runManualRender() {
+            if (!uploadedVideoFile) return showErrorPopup('Bitte zuerst ein Video auswählen.');
+            try {
+                await ensureVideoUploaded();
+                const jid = SID + '_process';
+                currentMainJobId = jid;
+                await apiJson('/process', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sid: SID, jid })
+                });
+                pollJob(jid, data => {
+                    if (data.state !== 'done') return;
+                    refreshPreviews(true);
+                    document.getElementById('agent-summary-text').textContent = '16:9-Langversion, 9:16-Short und Best-Scene-Thumbnail wurden gerendert.';
+                    const card = document.getElementById('agent-result-card');
+                    card.classList.remove('hidden');
+                    scrollToSectionWithMargin(card);
+                });
+            } catch (e) {
+                showErrorPopup(e.message);
+            }
+        }
+
         async function runFullAgentMode() {
             if (!uploadedVideoFile) return;
-            lastScrolledSectionId = null;
-            const ext = uploadedVideoFile.name.substring(uploadedVideoFile.name.lastIndexOf('.'));
-            await uploadFileStream(uploadedVideoFile, 'video' + ext);
-            const jid = SID + '_agent';
-            currentMainJobId = jid;
-            const resp = await fetch('/agent-run', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    sid: SID, jid,
-                    language: document.getElementById('audio-language-select').value,
-                    custom_tags: document.getElementById('custom-tags-input').value.trim(),
-                    pause_for_checkpoints: document.getElementById('agent-checkpoints-toggle').checked
-                })
-            });
-            if (!resp.ok) return showErrorPopup('Agent konnte nicht gestartet werden: HTTP ' + resp.status);
-            pollJob(jid, data => {
-                if (data.state !== 'done') return;
-                const plan = data.session_plan || {};
-                shortCandidates = plan.short_candidates || [];
-                renderShortCandidates();
-                document.getElementById('yt-title-input').value = plan.youtube?.title || 'Predigt';
-                document.getElementById('yt-desc-input').value = plan.youtube?.description || '';
-                document.getElementById('agent-summary-text').textContent = plan.slides_check?.notice || 'Bereit zur Prüfung.';
-                const ts = Date.now();
-                document.getElementById('agent-preview-long-video').src = `/output/Sermon_Longversion_16x9.mp4?t=${ts}`;
-                document.getElementById('agent-preview-short-video').src = `/output/Sermon_Highlight_Short_9x16.mp4?t=${ts}`;
-                document.getElementById('agent-preview-thumb').src = `/output/Sermon_Thumbnail_Custom.jpg?inline=1&t=${ts}`;
-                const card = document.getElementById('agent-result-card');
-                card.classList.remove('hidden');
-                scrollToSectionWithMargin(card);
-            });
+            try {
+                lastScrolledSectionId = null;
+                await ensureVideoUploaded();
+                const jid = SID + '_agent';
+                currentMainJobId = jid;
+                await apiJson('/agent-run', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        sid: SID, jid,
+                        language: document.getElementById('audio-language-select').value,
+                        custom_tags: document.getElementById('custom-tags-input').value.trim(),
+                        pause_for_checkpoints: document.getElementById('agent-checkpoints-toggle').checked
+                    })
+                });
+                pollJob(jid, data => {
+                    if (data.state !== 'done') return;
+                    const plan = data.session_plan || {};
+                    shortCandidates = plan.short_candidates || [];
+                    renderShortCandidates();
+                    document.getElementById('yt-title-input').value = plan.youtube?.title || 'Predigt';
+                    document.getElementById('yt-desc-input').value = plan.youtube?.description || '';
+                    document.getElementById('agent-summary-text').textContent = plan.slides_check?.notice || 'Bereit zur Prüfung.';
+                    refreshPreviews(true);
+                    const card = document.getElementById('agent-result-card');
+                    card.classList.remove('hidden');
+                    scrollToSectionWithMargin(card);
+                });
+            } catch (e) {
+                showErrorPopup(e.message);
+            }
         }
 
         async function renderShortOnly() {
-            const jid = SID + '_short';
-            currentMainJobId = jid;
-            await fetch('/render-short-only', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ sid: SID, jid, short_candidates: shortCandidates })
-            });
-            pollJob(jid, () => {
-                document.getElementById('agent-preview-short-video').src = `/output/Sermon_Highlight_Short_9x16.mp4?t=${Date.now()}`;
-            });
+            if (!uploadedVideoFile) return showErrorPopup('Bitte zuerst ein Video auswählen.');
+            try {
+                await ensureVideoUploaded();
+                const jid = SID + '_short';
+                currentMainJobId = jid;
+                await apiJson('/render-short-only', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sid: SID, jid, short_candidates: shortCandidates })
+                });
+                pollJob(jid, data => {
+                    if (data.state !== 'done') return;
+                    document.getElementById('agent-preview-short-video').src = `/output/Sermon_Highlight_Short_9x16.mp4?t=${Date.now()}`;
+                });
+            } catch (e) {
+                showErrorPopup(e.message);
+            }
         }
 
         function acceptAgentResult() {
+            const box = document.getElementById('agent-upload-box');
+            lastScrolledSectionId = null;
+            scrollToSectionWithMargin(box);
             document.getElementById('yt-privacy-select').focus();
         }
 
         async function uploadToYouTube() {
-            const jid = SID + '_yt';
-            currentMainJobId = jid;
-            await fetch('/youtube-upload', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    sid: SID, jid,
-                    file: 'Sermon_Longversion_16x9.mp4',
-                    thumbnail_file: 'Sermon_Thumbnail_Custom.jpg',
-                    title: document.getElementById('yt-title-input').value.trim(),
-                    description: document.getElementById('yt-desc-input').value.trim(),
-                    privacy_status: document.getElementById('yt-privacy-select').value
-                })
-            });
-            pollJob(jid, data => {
-                if (data.youtube_url) alert('Hochgeladen: ' + data.youtube_url);
-            });
+            try {
+                const jid = SID + '_yt';
+                currentMainJobId = jid;
+                await apiJson('/youtube-upload', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        sid: SID, jid,
+                        file: 'Sermon_Longversion_16x9.mp4',
+                        thumbnail_file: 'Sermon_Thumbnail_Custom.jpg',
+                        title: document.getElementById('yt-title-input').value.trim(),
+                        description: document.getElementById('yt-desc-input').value.trim(),
+                        privacy_status: document.getElementById('yt-privacy-select').value
+                    })
+                });
+                pollJob(jid, data => {
+                    if (data.youtube_url) alert('Hochgeladen: ' + data.youtube_url);
+                });
+            } catch (e) {
+                showErrorPopup(e.message);
+            }
         }
 
         async function cancelMainJob() {
             if (mainInterval) clearInterval(mainInterval);
+            mainInterval = null;
             if (currentMainJobId) await fetch(`/cancel/${currentMainJobId}`, { method: 'POST' }).catch(() => {});
             document.getElementById('ai-progress-section').classList.add('hidden');
         }
@@ -440,28 +687,114 @@
         async function openSettingsDrawer() {
             const panel = document.getElementById('settings-panel');
             panel.classList.remove('hidden');
+            lastScrolledSectionId = null;
             scrollToSectionWithMargin(panel);
+            try {
+                const data = await apiJson('/api/settings');
+                const brand = data.brand || {};
+                document.getElementById('brand-logo-status').textContent = brand.logo_file ? `Aktiv: ${brand.logo_file}` : 'Kein Logo hinterlegt';
+                document.getElementById('brand-verse-status').textContent = brand.verse_template_file ? `Aktiv: ${brand.verse_template_file}` : 'Keine Vorlage hinterlegt';
+                document.getElementById('brand-thumb-status').textContent = brand.thumbnail_template_file ? `Aktiv: ${brand.thumbnail_template_file}` : 'Keine Vorlage hinterlegt';
+            } catch (e) {
+                showErrorPopup(e.message);
+            }
         }
 
         async function saveAllSettings() {
             autoScrollEnabled = document.getElementById('set-autoscroll').checked;
-            await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ auto_scroll_enabled: autoScrollEnabled }) });
-            document.getElementById('settings-panel').classList.add('hidden');
+            try {
+                await apiJson('/api/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        auto_scroll_enabled: autoScrollEnabled,
+                        ai_highlights_enabled: document.getElementById('set-ai-highlights').checked,
+                        face_tracking_enabled: document.getElementById('set-face-tracking').checked,
+                        ai_allow_model_download: document.getElementById('set-allow-model-dl').checked
+                    })
+                });
+                document.getElementById('settings-panel').classList.add('hidden');
+            } catch (e) {
+                showErrorPopup(e.message);
+            }
         }
 
         async function saveCheckpointToggle() {
-            await fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent_pause_for_checkpoints: document.getElementById('agent-checkpoints-toggle').checked }) });
+            try {
+                await apiJson('/api/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ agent_pause_for_checkpoints: document.getElementById('agent-checkpoints-toggle').checked })
+                });
+            } catch (e) {
+                showErrorPopup(e.message);
+            }
+        }
+
+        let modelStatusTimer = null;
+
+        async function checkModelsStatus() {
+            try {
+                const st = await apiJson('/api/models-status');
+                const banner = document.getElementById('model-setup-banner');
+                const text = document.getElementById('model-setup-text');
+                const pctEl = document.getElementById('model-setup-pct');
+                const barWrap = document.getElementById('model-setup-bar-wrap');
+                const bar = document.getElementById('model-setup-bar');
+                const icon = document.getElementById('model-setup-icon');
+
+                if (st.state === 'downloading') {
+                    banner.classList.remove('hidden', 'border-amber-500/40');
+                    banner.classList.add('border-indigo-500/30');
+                    icon.className = 'fa-solid fa-download text-sky-400';
+                    text.textContent = st.msg || 'Lade lokale KI-Modelle im Hintergrund...';
+                    barWrap.classList.remove('hidden');
+                    const pct = Math.round(st.pct || 0);
+                    bar.style.width = pct + '%';
+                    pctEl.textContent = pct + '%';
+                    if (!modelStatusTimer) {
+                        modelStatusTimer = setInterval(checkModelsStatus, 1800);
+                    }
+                } else if (st.state === 'offline_fallback') {
+                    if (modelStatusTimer) { clearInterval(modelStatusTimer); modelStatusTimer = null; }
+                    banner.classList.remove('hidden', 'border-indigo-500/30');
+                    banner.classList.add('border-amber-500/40');
+                    icon.className = 'fa-solid fa-triangle-exclamation text-amber-200';
+                    text.textContent = st.msg || 'KI-Modelle noch nicht geladen – Fallback aktiv.';
+                    barWrap.classList.add('hidden');
+                    pctEl.textContent = '';
+                } else {
+                    if (modelStatusTimer) { clearInterval(modelStatusTimer); modelStatusTimer = null; }
+                    banner.classList.add('hidden');
+                }
+            } catch (e) {
+                if (modelStatusTimer) { clearInterval(modelStatusTimer); modelStatusTimer = null; }
+            }
         }
 
         async function loadInitial() {
-            const [langsRes, setRes] = await Promise.all([fetch('/api/languages'), fetch('/api/settings')]);
-            const langs = await langsRes.json();
-            const sel = document.getElementById('audio-language-select');
-            langs.forEach(l => { const o = document.createElement('option'); o.value = l.code; o.textContent = l.name; sel.appendChild(o); });
-            const st = (await setRes.json()).settings || {};
-            autoScrollEnabled = st.auto_scroll_enabled !== false;
-            document.getElementById('set-autoscroll').checked = autoScrollEnabled;
-            document.getElementById('agent-checkpoints-toggle').checked = st.agent_pause_for_checkpoints !== false;
+            setupDropzone();
+            try {
+                const [langs, setData] = await Promise.all([apiJson('/api/languages'), apiJson('/api/settings')]);
+                const sel = document.getElementById('audio-language-select');
+                langs.forEach(l => {
+                    const o = document.createElement('option');
+                    o.value = l.code;
+                    o.textContent = l.name;
+                    sel.appendChild(o);
+                });
+                const st = setData.settings || {};
+                autoScrollEnabled = st.auto_scroll_enabled !== false;
+                document.getElementById('set-autoscroll').checked = autoScrollEnabled;
+                document.getElementById('set-ai-highlights').checked = st.ai_highlights_enabled !== false;
+                document.getElementById('set-face-tracking').checked = st.face_tracking_enabled !== false;
+                document.getElementById('set-allow-model-dl').checked = st.ai_allow_model_download !== false;
+                document.getElementById('agent-checkpoints-toggle').checked = st.agent_pause_for_checkpoints !== false;
+                updateModeUi(st.work_mode || 'agent');
+                checkModelsStatus();
+            } catch (e) {
+                showErrorPopup('Startdaten konnten nicht geladen werden: ' + e.message);
+            }
         }
         loadInitial();
     </script>

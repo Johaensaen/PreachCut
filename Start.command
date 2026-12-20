@@ -2,7 +2,7 @@
 set -e
 cd "$(dirname "$0")"
 
-mkdir -p setup config brand languages
+mkdir -p setup config brand languages models
 
 PY_CMD=""
 if command -v python3 >/dev/null 2>&1; then
@@ -44,10 +44,30 @@ if [ ! -x ".venv/bin/python" ]; then
     "$PY_CMD" -m venv .venv
 fi
 
-if [ -f "setup/requirements.txt" ]; then
-    echo "Installiere Abhängigkeiten aus setup/requirements.txt..."
-    .venv/bin/python -m pip install --upgrade pip
-    .venv/bin/python -m pip install -r "setup/requirements.txt"
+DEPS_OK=0
+if .venv/bin/python -c "import av, faster_whisper, gpt4all, cv2, PIL, docx, pypdf, imageio_ffmpeg, googleapiclient; v=tuple(int(x) for x in av.__version__.split('.')[:2] if x.isdigit()); assert (13,0) <= v < (16,0)" >/dev/null 2>&1; then
+    DEPS_OK=1
 fi
 
-exec .venv/bin/python start.py
+if [ "$DEPS_OK" -eq 0 ] && [ -f "setup/requirements.txt" ]; then
+    if [ -d "pakete" ]; then
+        echo "[INFO] Installiere Abhängigkeiten offline aus lokalem Ordner pakete/..."
+        .venv/bin/python -m pip install --no-index --find-links="pakete" -r "setup/requirements.txt" || true
+    else
+        echo "[INFO] Installiere Abhängigkeiten aus setup/requirements.txt..."
+        .venv/bin/python -m pip install --upgrade pip || true
+        .venv/bin/python -m pip install -r "setup/requirements.txt" || true
+    fi
+fi
+
+echo "[INFO] Prüfe Kompatibilität zwischen faster-whisper und av..."
+if ! .venv/bin/python -c "import av, faster_whisper; v=tuple(int(x) for x in av.__version__.split('.')[:2] if x.isdigit()); assert (13,0) <= v < (16,0)" >/dev/null 2>&1; then
+    echo "[INFO] Inkompatible av/faster-whisper-Version erkannt. Installiere passende Versionen nach..."
+    .venv/bin/python -m pip install --upgrade --disable-pip-version-check "av>=13,<16" "faster-whisper>=1.1.0"
+    if ! .venv/bin/python -c "import av, faster_whisper; v=tuple(int(x) for x in av.__version__.split('.')[:2] if x.isdigit()); assert (13,0) <= v < (16,0)" >/dev/null 2>&1; then
+        echo "[WARN] Automatische Korrektur fehlgeschlagen. Versuche Neuinstallation..."
+        .venv/bin/python -m pip install --force-reinstall --no-cache-dir --disable-pip-version-check "av>=13,<16" "faster-whisper>=1.1.0"
+    fi
+fi
+
+exec .venv/bin/python start.py "$@"

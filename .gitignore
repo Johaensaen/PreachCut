@@ -8,9 +8,13 @@ config/secrets.local.json
 setup/client_secret.json
 setup/youtube_token.json
 
-# Temporäre Arbeitsdaten & gerenderte Medien
+# Temporäre Arbeitsdaten, Modelle, Offline-Pakete & gerenderte Medien
 work/
 output/
+models/
+pakete/
+*.gguf
+*.onnx
 *.mp4
 *.mov
 *.mkv

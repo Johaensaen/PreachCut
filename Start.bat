@@ -6,6 +6,7 @@ if not exist "setup" mkdir "setup"
 if not exist "config" mkdir "config"
 if not exist "brand" mkdir "brand"
 if not exist "languages" mkdir "languages"
+if not exist "models" mkdir "models"
 
 set "PY_CMD="
 py -3 --version >nul 2>nul && set "PY_CMD=py -3"
@@ -49,10 +50,19 @@ if not exist ".venv\Scripts\python.exe" (
     %PY_CMD% -m venv .venv
 )
 
-if exist "setup\requirements.txt" (
-    echo Installiere Abhaengigkeiten aus setup\requirements.txt...
-    ".venv\Scripts\python.exe" -m pip install --upgrade pip
-    ".venv\Scripts\python.exe" -m pip install -r "setup\requirements.txt"
+set "DEPS_OK=0"
+".venv\Scripts\python.exe" -c "import av, faster_whisper, gpt4all, cv2, PIL, docx, pypdf, imageio_ffmpeg, googleapiclient; v=tuple(int(x) for x in av.__version__.split('.')[:2] if x.isdigit()); assert (13,0) <= v < (16,0)" >nul 2>&1
+if not errorlevel 1 set "DEPS_OK=1"
+
+if "%DEPS_OK%"=="0" if exist "setup\requirements.txt" (
+    if exist "pakete" (
+        echo [INFO] Installiere Abhaengigkeiten offline aus lokalem Ordner pakete\...
+        ".venv\Scripts\python.exe" -m pip install --no-index --find-links="pakete" -r "setup\requirements.txt"
+    ) else (
+        echo [INFO] Installiere Abhaengigkeiten aus setup\requirements.txt...
+        ".venv\Scripts\python.exe" -m pip install --upgrade pip
+        ".venv\Scripts\python.exe" -m pip install -r "setup\requirements.txt"
+    )
 )
 
 echo [INFO] Pruefe Kompatibilitaet zwischen faster-whisper und av...

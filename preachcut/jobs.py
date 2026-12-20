@@ -1,0 +1,426 @@
+"""Background job runners and progress synchronization."""
+
+import json
+import threading
+import traceback
+from pathlib import Path
+
+import media_ai
+
+from .analysis import (
+    check_whisper_av_compatibility,
+    detect_slide_in_video_calibrated,
+    extract_best_thumbnail,
+    find_overlapping_shorts,
+    find_refs,
+    split_scripture_for_short,
+    update_slide_fingerprints_and_report,
+)
+from .config import (
+    BASE,
+    MODELS_DIR,
+    OUT,
+    WORK,
+    get_brand,
+    get_msg,
+    get_settings,
+    load_language_config,
+    load_session_plan,
+    save_session_plan,
+    send_completion_email,
+)
+from .rendering import (
+    apply_long_slide_overlay,
+    build_custom_thumbnail,
+    probe,
+    render_brand_short_overlay_image,
+    render_long_video,
+    render_short_clip,
+)
+from .youtube import build_youtube_assist, derive_topic_from_segments, get_youtube_service
+
+JOBS = {}
+MODEL_SETUP = {"state": "idle", "pct": 0, "msg": "", "all_ready": False}
+_MODEL_SETUP_LOCK = threading.Lock()
+
+
+def get_models_status_snapshot():
+    status = media_ai.get_models_status(MODELS_DIR)
+    with _MODEL_SETUP_LOCK:
+        snap = dict(MODEL_SETUP)
+    snap.update(status)
+    if status["all_ready"] and snap["state"] in ("idle", "downloading"):
+        snap.update(state="ready", pct=100, msg="Alle lokalen KI-Modelle sind bereit (Offline-Modus aktiv).")
+    return snap
+
+
+def start_auto_model_setup(print_console=True):
+    """Automatically downloads missing local AI models in the background on first launch."""
+    settings = get_settings()
+    need_hl = bool(settings.get("ai_highlights_enabled", True)) and not media_ai.has_highlight_model(MODELS_DIR)
+    need_face = bool(settings.get("face_tracking_enabled", True)) and not media_ai.has_face_model(MODELS_DIR)
+    if not need_hl and not need_face:
+        with _MODEL_SETUP_LOCK:
+            MODEL_SETUP.update(state="ready", pct=100, msg="Alle lokalen KI-Modelle sind bereit.", all_ready=True)
+        if print_console:
+            print("[OK] Lokale KI-Modelle bereits vorhanden (Offline-Betrieb bereit).")
+        return None
+    if not settings.get("ai_allow_model_download", True):
+        with _MODEL_SETUP_LOCK:
+            MODEL_SETUP.update(state="skipped", pct=0, msg="Automatischer Modell-Download ist in den Einstellungen deaktiviert.")
+        return None
+
+    with _MODEL_SETUP_LOCK:
+        if MODEL_SETUP["state"] == "downloading":
+            return None
+        MODEL_SETUP.update(state="downloading", pct=0, msg="Erststart: Lade lokale KI-Modelle im Hintergrund...", all_ready=False)
+
+    def _worker():
+        last_pct = {"val": -1}
+
+        def _progress(msg, current, total):
+            pct = int(100 * current / total) if total and total > 1 else 0
+            with _MODEL_SETUP_LOCK:
+                MODEL_SETUP.update(state="downloading", pct=min(99, pct), msg=msg)
+            if print_console and (pct >= last_pct["val"] + 15 or pct == 100):
+                last_pct["val"] = pct
+                print(f"[Setup] {msg} ({pct}%)")
+
+        try:
+            if need_face:
+                media_ai.ensure_face_model(MODELS_DIR, progress=_progress, allow_download=True)
+            if need_hl:
+                media_ai._download_highlight_model(MODELS_DIR, progress=_progress, allow_download=True)
+            ready = media_ai.get_models_status(MODELS_DIR)["all_ready"]
+            with _MODEL_SETUP_LOCK:
+                MODEL_SETUP.update(state="ready" if ready else "partial", pct=100, msg="Alle lokalen KI-Modelle sind bereit (Offline-Modus aktiv).", all_ready=ready)
+            if print_console:
+                print("[OK] Lokale KI-Modelle heruntergeladen – ab jetzt voll offline nutzbar.")
+        except Exception as exc:
+            with _MODEL_SETUP_LOCK:
+                MODEL_SETUP.update(state="offline_fallback", pct=0, msg=f"Offline-Hinweis: KI-Modelle konnten nicht geladen werden ({exc}). PreachCut nutzt solange den Fallback.")
+            if print_console:
+                print(f"[HINWEIS] KI-Modelle konnten aktuell nicht geladen werden ({exc}). PreachCut läuft weiter mit Fallback.")
+
+    t = threading.Thread(target=_worker, daemon=True)
+    t.start()
+    return t
+
+
+def generate_custom_thumbnail_job(p):
+    job, ui_lang, sid = JOBS[p["jid"]], p.get("ui_lang", "de"), p["sid"]
+    d = WORK / sid
+    OUT.mkdir(exist_ok=True)
+    brand = get_brand()
+    try:
+        job["msg"], job["pct"] = get_msg(ui_lang, "thumb_building"), 15
+        best_scene = OUT / "Sermon_Thumbnail_Best_Scene.jpg"
+        if not best_scene.exists():
+            v_files = list(d.glob("video.*"))
+            if v_files:
+                extract_best_thumbnail(v_files[0], best_scene, job=job)
+        tpl_path = None
+        if p.get("template_file") and (d / Path(p["template_file"]).name).exists():
+            tpl_path = d / Path(p["template_file"]).name
+        elif brand.get("thumbnail_template_file") and (BASE / brand["thumbnail_template_file"]).exists():
+            tpl_path = BASE / brand["thumbnail_template_file"]
+        out_custom = OUT / "Sermon_Thumbnail_Custom.jpg"
+        build_custom_thumbnail(best_scene, out_custom, p.get("thumb_title") or "Predigt", tpl_path=tpl_path)
+        job.update(state="done", pct=100, msg=get_msg(ui_lang, "thumb_done"), thumbnail=out_custom.name)
+    except Exception as e:
+        if job.get("state") != "cancelled":
+            traceback.print_exc()
+            job.update(state="error", msg=str(e))
+
+
+def analyze(p):
+    job, d, sid = JOBS[p["jid"]], WORK / p["sid"], p["sid"]
+    lang_code, ui_lang = p.get("language", "de"), p.get("ui_lang", "de")
+    lang_config = load_language_config(lang_code)
+    settings = get_settings()
+    max_chars = int(get_brand().get("short_overlay", {}).get("max_chars_per_part", 115))
+    try:
+        words_file = d / "words.json"
+        if words_file.exists() and not p.get("force_retranscribe", False):
+            job["msg"] = get_msg(ui_lang, "loading_prev")
+            all_word_objs = json.loads(words_file.read_text(encoding="utf-8"))
+            words = [(w["start"], w["word"]) for w in all_word_objs]
+        else:
+            check_whisper_av_compatibility()
+            from faster_whisper import WhisperModel
+            job["msg"] = get_msg(ui_lang, "loading_model", lang=lang_code.upper())
+            try:
+                model = WhisperModel("base", device="cuda", compute_type="float16")
+            except Exception:
+                model = WhisperModel("base", device="cpu", compute_type="int8")
+            video_path = next(d.glob("video.*"))
+            segs, info = model.transcribe(
+                str(video_path),
+                language=lang_config.get("whisper_language", lang_code),
+                vad_filter=True,
+                word_timestamps=True,
+            )
+            words, all_word_objs = [], []
+            for sg in segs:
+                if job.get("state") == "cancelled":
+                    return
+                for w in (sg.words or []):
+                    wt = w.word.strip()
+                    words.append((w.start, wt))
+                    all_word_objs.append({"start": w.start, "end": w.end, "word": wt})
+                job["pct"] = min(88, round(88 * sg.end / max(info.duration, 1)))
+                job["msg"] = get_msg(ui_lang, "detecting", min=int(sg.end // 60), total=int(info.duration // 60))
+            words_file.write_text(json.dumps(all_word_objs, ensure_ascii=False), encoding="utf-8")
+
+        raw_refs = find_refs(words, lang_config, p.get("custom_tags", ""))
+        video_path = next(d.glob("video.*"), None)
+        plan = load_session_plan(sid)
+        segments, candidates = [], []
+        for idx, r in enumerate(raw_refs):
+            t_val = float(r.get("t", 0.0))
+            has_slide = detect_slide_in_video_calibrated(video_path, t_val) if video_path else False
+            parts = split_scripture_for_short(r.get("ref"), r.get("text"), t_val, t_val + 25.0, max_chars=max_chars, word_objs=all_word_objs)
+            segments.append({"id": f"seg_{idx+1}", "ref": r.get("ref"), "t": t_val, "text": r.get("text"), "slide_present_in_video": has_slide, "parts": parts})
+            for p_idx, part in enumerate(parts):
+                candidates.append({
+                    "id": f"cand_{idx+1}_{p_idx+1}", "label": part["part_label"], "text": part["text"],
+                    "start_sec": part["start_sec"], "end_sec": part["end_sec"],
+                    "use_brand_overlay": has_slide, "selected": p_idx == 0 and idx == 0,
+                    "source": "Bibelstelle/Tag" if ui_lang != "en" else "Reference/Tag"
+                })
+
+        # Optional local Qwen2 highlight suggestions via media_ai.py (no surprise download unless enabled)
+        ai_highlights = []
+        if settings.get("ai_highlights_enabled", True) and all_word_objs:
+            duration = probe(video_path) if video_path else max((float(w.get("end", 0)) for w in all_word_objs), default=60.0)
+
+            def _ai_progress(msg, cur, tot):
+                job["msg"] = msg
+                if tot:
+                    job["pct"] = max(job.get("pct", 88), min(98, 88 + int(10 * (cur / max(tot, 1)))))
+
+            ai_highlights = media_ai.suggest_highlights(
+                all_word_objs,
+                raw_refs,
+                duration,
+                MODELS_DIR,
+                progress=_ai_progress,
+                language=lang_code,
+                allow_download=bool(settings.get("ai_allow_model_download", False)),
+            )
+            for h_idx, hl in enumerate(ai_highlights):
+                t_start = float(hl.get("t", 0.0))
+                t_dur = float(hl.get("d", 40.0))
+                has_slide = detect_slide_in_video_calibrated(video_path, t_start) if video_path else False
+                candidates.append({
+                    "id": f"ai_{hl.get('style', h_idx)}",
+                    "label": hl.get("title", "Highlight"),
+                    "text": hl.get("quote", ""),
+                    "start_sec": round(t_start, 1),
+                    "end_sec": round(t_start + t_dur, 1),
+                    "use_brand_overlay": has_slide,
+                    "selected": not candidates,
+                    "source": hl.get("source", "KI-Vorschlag")
+                })
+
+        plan["segments"], plan["short_candidates"], plan["ai_highlights"] = segments, candidates, ai_highlights
+        save_session_plan(sid, plan)
+        job.update(state="done", pct=100, msg=get_msg(ui_lang, "done"), refs=raw_refs, session_plan=plan)
+    except Exception as e:
+        if job.get("state") != "cancelled":
+            traceback.print_exc()
+            job.update(state="error", msg=str(e))
+
+
+def render_short_only_job(p):
+    sid, job, d, ui_lang = p["sid"], JOBS[p["jid"]], WORK / p["sid"], p.get("ui_lang", "de")
+    plan = load_session_plan(sid)
+    try:
+        src = next(d.glob("video.*"))
+        if p.get("short_candidates") is not None:
+            plan["short_candidates"] = p["short_candidates"]
+            save_session_plan(sid, plan)
+        candidates = plan.get("short_candidates") or []
+        chosen = p.get("candidate") or next((c for c in candidates if c.get("selected")), candidates[0] if candidates else None)
+        out_short = OUT / "Sermon_Highlight_Short_9x16.mp4"
+        render_short_clip(src, d, out_short, chosen, probe(src), job, ui_lang, 15, 98)
+        job.update(state="done", pct=100, msg=get_msg(ui_lang, "done"), files=[out_short.name], session_plan=plan)
+    except Exception as e:
+        if job.get("state") != "cancelled":
+            traceback.print_exc()
+            job.update(state="error", msg=str(e))
+
+
+def apply_long_slide_overlay_job(p):
+    sid, job, d, ui_lang = p["sid"], JOBS[p["jid"]], WORK / p["sid"], p.get("ui_lang", "de")
+    settings = get_settings()
+    pause_for_checkpoints = p.get("pause_for_checkpoints", settings.get("agent_pause_for_checkpoints", True))
+    plan = load_session_plan(sid)
+    try:
+        src_long = OUT / "Sermon_Longversion_16x9.mp4"
+        if not src_long.exists():
+            raise FileNotFoundError("Sermon_Longversion_16x9.mp4 fehlt noch.")
+        start_sec = max(0.0, float(p.get("start_sec", 0.0)))
+        end_sec = max(start_sec + 1.0, float(p.get("end_sec", start_sec + 15.0)))
+        slide_img = d / Path(p.get("slide_file", "")).name if p.get("slide_file") else (d / "long_slide_overlay.jpg")
+        if not slide_img.exists():
+            render_brand_short_overlay_image(p.get("ref") or "Folie", p.get("text") or "", slide_img)
+        apply_long_slide_overlay(src_long, slide_img, start_sec, end_sec, job, 15, 70)
+        src_video = next(d.glob("video.*"), None)
+        diag_event = update_slide_fingerprints_and_report(src_video, start_sec, 1, slide_image_path=slide_img)
+        overlapping = find_overlapping_shorts(plan, start_sec, end_sec)
+        affected_ids = {item["candidate"]["id"] for item in overlapping}
+        short_rerendered = False
+        if affected_ids:
+            for cand in (plan.get("short_candidates") or []):
+                if cand.get("id") in affected_ids:
+                    cand["use_brand_overlay"], cand["patched_slide_file"] = True, slide_img.name
+            if not pause_for_checkpoints or p.get("auto_rerender_short", False):
+                chosen = next((c for c in (plan.get("short_candidates") or []) if c.get("id") in affected_ids and c.get("selected")), overlapping[0]["candidate"])
+                render_short_clip(src_video, d, OUT / "Sermon_Highlight_Short_9x16.mp4", chosen, probe(src_video), job, ui_lang, 72, 96)
+                short_rerendered = True
+        plan.setdefault("long_slide_overlays", []).append({"start_sec": start_sec, "end_sec": end_sec, "ref": p.get("ref", ""), "file": slide_img.name, "affected_short_ids": sorted(affected_ids), "short_rerendered": short_rerendered, "diagnostics": diag_event})
+        save_session_plan(sid, plan)
+        job.update(state="done", pct=100, msg=get_msg(ui_lang, "done"), files=[src_long.name], session_plan=plan, overlapping_shorts=overlapping, short_rerendered=short_rerendered, diagnostics=diag_event)
+    except Exception as e:
+        if job.get("state") != "cancelled":
+            traceback.print_exc()
+            job.update(state="error", msg=str(e))
+
+
+def process(p):
+    sid, job, d, ui_lang = p["sid"], JOBS[p["jid"]], WORK / p["sid"], p.get("ui_lang", "de")
+    plan = load_session_plan(sid)
+    try:
+        src = next(d.glob("video.*"))
+        total_dur = probe(src)
+        trim_start = max(0.0, float(p.get("trim_start", plan.get("trim", {}).get("start_sec", 0.0)) or 0.0))
+        trim_end = min(total_dur, float(p["trim_end"])) if p.get("trim_end") is not None else total_dur
+        active_dur = max(1.0, trim_end - trim_start)
+        out_main, out_short, out_thumb = OUT / "Sermon_Longversion_16x9.mp4", OUT / "Sermon_Highlight_Short_9x16.mp4", OUT / "Sermon_Thumbnail_Best_Scene.jpg"
+        render_long_video(src, out_main, trim_start, active_dur, job, ui_lang, 10, 74)
+        candidates = plan.get("short_candidates") or []
+        chosen_cand = next((c for c in candidates if c.get("selected")), candidates[0] if candidates else None)
+        render_short_clip(src, d, out_short, chosen_cand, total_dur, job, ui_lang, 76, 92)
+        has_thumb = extract_best_thumbnail(src, out_thumb, job=job)
+        job.update(state="done", pct=100, msg=get_msg(ui_lang, "done"), files=[out_main.name, out_short.name], thumbnail=out_thumb.name if has_thumb else None)
+    except Exception as e:
+        if job.get("state") != "cancelled":
+            traceback.print_exc()
+            job.update(state="error", msg=str(e))
+
+
+def _run_subjob(parent_job, sub_jid, fn, payload, start_pct, end_pct):
+    sub_job = {"state": "run", "pct": 0, "msg": parent_job.get("msg", ""), "files": [], "refs": []}
+    JOBS[sub_jid] = sub_job
+    stop_sync = threading.Event()
+
+    def sync_progress():
+        while not stop_sync.wait(0.35):
+            if parent_job.get("state") == "cancelled":
+                sub_job["state"] = "cancelled"
+                return
+            sub_pct = float(sub_job.get("pct") or 0)
+            parent_job["pct"] = min(99, round(start_pct + (end_pct - start_pct) * (sub_pct / 100.0)))
+            if sub_job.get("msg"):
+                parent_job["msg"] = sub_job["msg"]
+
+    sync_thread = threading.Thread(target=sync_progress, daemon=True)
+    sync_thread.start()
+    try:
+        fn(payload)
+    finally:
+        stop_sync.set()
+        sync_thread.join(timeout=1.0)
+
+    if parent_job.get("state") == "cancelled" or sub_job.get("state") == "cancelled":
+        raise InterruptedError("Cancelled")
+    if sub_job.get("state") == "error":
+        raise RuntimeError(sub_job.get("msg") or f"Teiljob {sub_jid} fehlgeschlagen")
+    parent_job["pct"] = end_pct
+    return sub_job
+
+
+def run_agent_workflow_job(p):
+    sid, job, d, ui_lang = p["sid"], JOBS[p["jid"]], WORK / p["sid"], p.get("ui_lang", "de")
+    settings = get_settings()
+    pause_for_checkpoints = p.get("pause_for_checkpoints", settings.get("agent_pause_for_checkpoints", True))
+    plan = load_session_plan(sid)
+    words_file = d / "words.json"
+    custom_tags = p.get("custom_tags") or "Merksatz, Punkt, Gedanke"
+    try:
+        src = next(d.glob("video.*"), None)
+        if src and (not words_file.exists() or not plan.get("segments")):
+            _run_subjob(
+                job,
+                p["jid"] + "_a",
+                analyze,
+                {"sid": sid, "jid": p["jid"] + "_a", "ui_lang": ui_lang, "language": p.get("language", "de"), "custom_tags": custom_tags},
+                5, 42
+            )
+            plan = load_session_plan(sid)
+        slide_hits = [s for s in (plan.get("segments") or []) if s.get("slide_present_in_video")]
+        slides_detected = len(slide_hits) > 0
+        if src:
+            dur = probe(src)
+            plan["trim"] = {"start_sec": 15.0 if dur > 90 else 0.0, "end_sec": max(10.0, dur - 10.0) if dur > 90 else dur, "source": "agent"}
+        brand = get_brand()
+        topic = derive_topic_from_segments(plan.get("segments"), church_name=brand.get("church_name") or "Predigt", custom_tags=custom_tags)
+        yt_assist = build_youtube_assist({"ui_lang": ui_lang, "title": topic, "prompt": p.get("prompt") or "", "custom_addition": p.get("custom_addition") or ""})
+        plan["youtube"]["title_suggestions"] = yt_assist["title_suggestions"]
+        plan["youtube"]["title"] = yt_assist["title_suggestions"][0]
+        plan["youtube"]["description"] = yt_assist["description"]
+        plan["slides_check"] = {
+            "slides_detected": slides_detected,
+            "needs_slide_intervention": bool(src) and not slides_detected,
+            "notice": "Folien im Video erkannt." if slides_detected else "Keine Folien im Video erkannt – Gemeinde-Layer kann beim Short einzeln umgeschaltet werden."
+        }
+        save_session_plan(sid, plan)
+        if src:
+            _run_subjob(
+                job,
+                p["jid"] + "_r",
+                process,
+                {"sid": sid, "jid": p["jid"] + "_r", "ui_lang": ui_lang, "trim_start": plan["trim"]["start_sec"], "trim_end": plan["trim"]["end_sec"]},
+                45, 88
+            )
+        _run_subjob(
+            job,
+            p["jid"] + "_t",
+            generate_custom_thumbnail_job,
+            {"sid": sid, "jid": p["jid"] + "_t", "ui_lang": ui_lang, "thumb_title": plan["youtube"]["title"]},
+            90, 98
+        )
+        send_completion_email(f"PreachCut fertig: {plan['youtube']['title']}", f"Session {sid} abgeschlossen.")
+        job.update(state="done", pct=100, msg=get_msg(ui_lang, "agent_done"), session_plan=plan, pause_for_checkpoints=bool(pause_for_checkpoints))
+    except InterruptedError:
+        job.update(state="cancelled", msg=get_msg(ui_lang, "cancelled"))
+    except Exception as e:
+        if job.get("state") != "cancelled":
+            traceback.print_exc()
+            job.update(state="error", msg=str(e))
+
+
+def upload_to_youtube_job(p):
+    job, ui_lang = JOBS[p["jid"]], p.get("ui_lang", "de")
+    try:
+        youtube = get_youtube_service()
+        from googleapiclient.http import MediaFileUpload
+        video_path = OUT / p.get("file", "Sermon_Longversion_16x9.mp4")
+        body = {"snippet": {"title": (p.get("title") or "Predigt")[:100], "description": p.get("description", ""), "categoryId": "22"}, "status": {"privacyStatus": p.get("privacy_status", "unlisted"), "selfDeclaredMadeForKids": False}}
+        media = MediaFileUpload(str(video_path), mimetype="video/mp4", resumable=True, chunksize=4 * 1024 * 1024)
+        request = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
+        response = None
+        while response is None:
+            status, response = request.next_chunk()
+            if status:
+                job["pct"] = 25 + int(status.progress() * 60)
+        video_id = response.get("id")
+        thumb_path = OUT / Path(p.get("thumbnail_file") or "Sermon_Thumbnail_Custom.jpg").name
+        if thumb_path.exists() and video_id:
+            youtube.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(str(thumb_path), mimetype="image/jpeg")).execute()
+        job.update(state="done", pct=100, msg=get_msg(ui_lang, "yt_done"), youtube_url=f"https://youtu.be/{video_id}" if video_id else None)
+    except Exception as e:
+        if job.get("state") != "cancelled":
+            traceback.print_exc()
+            job.update(state="error", msg=str(e))

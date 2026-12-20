@@ -44,8 +44,8 @@ A local, AI-assisted tool for editing sermon recordings. Speech recognition, Bib
 3. **Automatic Dependency Setup**
    On the first launch, the script creates an isolated virtual environment (`.venv`), installs dependencies from `setup/requirements.txt`, and ensures default configuration files exist (`config/settings.json`, `brand/brand.json`).
 
-4. **First AI Model Download**
-   When you run your first video analysis, the local Whisper model (speech-to-text) and optional local text model (`.gguf` in `models/`) are loaded or downloaded as configured.
+4. **First AI Model Download (Automatic)**
+   On the very first launch, `start.py` automatically downloads the local AI models (`qwen2-1_5b-instruct-q4_0.gguf` and `face_detection_yunet_2023mar.onnx`) into `models/` in the background while the UI is already open. Once downloaded, subsequent launches run fully offline without needing internet access. The local Whisper speech model is fetched on the first video analysis.
 
 5. **Open in Browser**
    Once started, your default web browser opens `http://localhost:8766`. Keep the terminal window open while using the application.
@@ -75,9 +75,9 @@ PreachCut is modular regarding language support. Recognition keywords, numbers, 
 
 ## Secrets, Local State & Git Tracking
 
-- **Ignored in `.gitignore`:** `.venv/`, `__pycache__/`, `work/`, `output/`, raw media files (`*.mp4`, `*.mov`, `*.mkv`, `*.wav`, `*.mp3`), and sensitive credentials (`config/secrets.local.json`, `setup/client_secret.json`, `setup/youtube_token.json`).
-- **Repository-tracked config:** `config/settings.json` and `brand/brand.json` are created with defaults if missing and are not ignored by default unless you add them to `.gitignore` for local-only customization.
-- **Security guidelines:** See [SECURITY.md](SECURITY.md) for credential handling, loopback server notes, trusted-source rules for models/templates, and vulnerability reporting.
+- **Ignored in `.gitignore`:** `.venv/`, `__pycache__/`, `work/`, `output/`, raw media files (`*.mp4`, `*.mov`, `*.mkv`, `*.wav`, `*.mp3`), sensitive credentials (`config/secrets.local.json`, `setup/client_secret.json`, `setup/youtube_token.json`), and local configuration (`config/settings.json`, `brand/brand.json`).
+- **Auto-generated defaults:** If `config/settings.json` or `brand/brand.json` are missing, `start.py` creates default versions automatically on startup.
+- **Security guidelines:** See [SECURITY.md](SECURITY.md) for credential handling, loopback vs. LAN (QR code) server notes, trusted-source rules for models/templates, and vulnerability reporting.
 
 ---
 
@@ -87,13 +87,13 @@ PreachCut is modular regarding language support. Recognition keywords, numbers, 
 - **Face Detection:** Centers detected faces for 9:16 portrait crops where applicable; if multiple people appear, review the output or use overlay/framing options.
 - **Power Management:** During analysis and rendering, keep the machine awake as needed for long recordings.
 - **Offline Packages (Optional):** For air-gapped deployments, use your offline packaging scripts (`createOfflinePackages.bat` / `createOfflinePackages.command`) once with internet access to bundle dependencies and models.
-- **UI Customization:** Tailwind CSS styles are bundled/loaded in `index.html`; Node.js/npm is only needed if you maintain a separate build pipeline.
+- **UI & Offline Assets:** Tailwind CSS, Font Awesome, and the QR code generator run locally from `static/` and `qr_svg.py` without external CDN calls. Node.js/npm is only needed if you rebuild `static/tailwind.css` via `package.json`.
 
 ---
 
 ## License & Third-Party Notices
 
-This project is licensed under the **MIT License** – see the `LICENSE` file for details.
+This project is licensed under the **MIT License** – see the [LICENSE.md](LICENSE.md) file for details.
 
 ### Third-Party Software
 PreachCut integrates open-source libraries (such as FFmpeg via `imageio-ffmpeg`, `faster-whisper`, OpenCV, Pillow, `python-docx`, `pypdf`, `gpt4all`, and `google-api-python-client`). Users are responsible for complying with the respective licenses of these components. See `THIRD_PARTY_NOTICES.md` for third-party component notices.
