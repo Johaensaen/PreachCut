@@ -179,17 +179,17 @@
                             <div id="video-preview-frame" class="video-preview-frame" aria-live="polite">
                                 <img id="video-preview-img" class="video-preview-img hidden" alt="Vorschaubild des ausgewählten Videos">
                                 <div id="video-preview-placeholder" class="video-preview-placeholder">
-                                    <i id="video-preview-icon" class="fa-solid fa-cloud-arrow-up text-2xl text-indigo-400"></i>
-                                    <span id="video-preview-placeholder-text">Noch kein Video ausgewählt</span>
+                                    <i id="video-preview-icon" class="fa-solid fa-cloud-arrow-up text-xl text-indigo-400"></i>
                                 </div>
-                                <span id="video-preview-time" class="video-preview-badge hidden"></span>
                                 <span id="video-preview-duration" class="video-preview-badge video-preview-duration hidden"></span>
                             </div>
                             <div class="video-preview-info">
-                                <p id="video-filename" class="text-sm font-semibold text-slate-200">Predigtvideo wählen oder hierher ziehen</p>
+                                <div class="video-title-row">
+                                    <p id="video-filename" class="text-sm font-semibold text-slate-200">Predigtvideo wählen oder hierher ziehen</p>
+                                    <span id="video-ready-badge" class="video-ready-badge hidden"><i class="fa-solid fa-check"></i> Bereit</span>
+                                </div>
                                 <p id="video-meta" class="text-xs text-slate-400">Unterstützt lokale MP4/MOV/MKV-Dateien (Offline-Verarbeitung)</p>
                                 <p id="video-preview-status" class="video-preview-status hidden"></p>
-                                <div id="video-filmstrip" class="video-filmstrip hidden" aria-label="Weitere Vorschaubilder aus dem Video"></div>
                                 <p id="video-change-hint" class="text-xs text-indigo-300 hidden"><i class="fa-solid fa-rotate"></i> Klicken, um ein anderes Video zu wählen</p>
                             </div>
                         </div>
@@ -644,8 +644,8 @@
             const width = video.videoWidth;
             const height = video.videoHeight;
             if (!width || !height) return null;
-            // Klein genug für eine schnelle Vorschau, groß genug zum Wiedererkennen.
-            const scale = Math.min(1, 640 / width);
+            // Nur ein kleines Bildchen neben dem Titel: 320 px reichen zum Wiedererkennen.
+            const scale = Math.min(1, 320 / width);
             const canvas = document.createElement('canvas');
             canvas.width = Math.max(1, Math.round(width * scale));
             canvas.height = Math.max(1, Math.round(height * scale));
@@ -655,25 +655,24 @@
             return canvas.toDataURL('image/jpeg', 0.82);
         }
 
-        async function buildVideoThumbnails(file, runId) {
+        async function buildVideoThumbnail(file, runId) {
+            // Bewusst nur EIN kleines Vorschaubild neben dem Videotitel, damit
+            // man die Aufnahme auf einen Blick zuordnen kann. Kein Filmstreifen.
             const status = document.getElementById('video-preview-status');
             const meta = document.getElementById('video-meta');
             const img = document.getElementById('video-preview-img');
             const placeholder = document.getElementById('video-preview-placeholder');
-            const placeholderText = document.getElementById('video-preview-placeholder-text');
             const icon = document.getElementById('video-preview-icon');
-            const timeBadge = document.getElementById('video-preview-time');
             const durationBadge = document.getElementById('video-preview-duration');
-            const filmstrip = document.getElementById('video-filmstrip');
+            const readyBadge = document.getElementById('video-ready-badge');
 
             if (videoPreviewObjectUrl) URL.revokeObjectURL(videoPreviewObjectUrl);
             videoPreviewObjectUrl = URL.createObjectURL(file);
             const objectUrl = videoPreviewObjectUrl;
 
             status.classList.remove('hidden');
-            status.textContent = 'Vorschaubilder werden aus dem Video geholt …';
-            placeholderText.textContent = 'Vorschau lädt …';
-            icon.className = 'fa-solid fa-spinner fa-spin text-2xl text-indigo-400';
+            status.textContent = 'Vorschaubild wird geladen …';
+            icon.className = 'fa-solid fa-spinner fa-spin text-xl text-indigo-400';
 
             const video = document.createElement('video');
             video.muted = true;
@@ -699,66 +698,28 @@
                     durationBadge.classList.remove('hidden');
                 }
 
-                // Nicht ganz am Anfang (oft Schwarzbild/Titel), dazu zwei spätere Stellen
-                // zur Kontrolle, dass es wirklich die richtige Aufnahme ist.
-                const fractions = duration > 20 ? [0.05, 0.4, 0.75] : [0.1];
-                const frames = [];
-                for (const fraction of fractions) {
-                    if (runId !== videoPreviewRunId) return;
-                    const at = duration ? Math.min(Math.max(duration * fraction, 0.1), Math.max(duration - 0.1, 0.1)) : 0;
-                    try {
-                        await seekVideo(video, at);
-                        const dataUrl = captureVideoFrame(video);
-                        if (dataUrl) frames.push({ at, dataUrl });
-                    } catch (_) {
-                        // Einzelne Stelle nicht lesbar: mit den anderen weitermachen.
-                    }
-                }
+                // Kurz nach dem Anfang (Titel/Sprecher statt Schwarzbild),
+                // aber nicht minutenweit in der Aufnahme.
+                const at = duration ? Math.min(Math.max(duration * 0.02, 1), Math.min(20, Math.max(duration - 0.1, 0.1))) : 0;
+                await seekVideo(video, at);
                 if (runId !== videoPreviewRunId) return;
-                if (!frames.length) throw new Error('no-frame');
+                const dataUrl = captureVideoFrame(video);
+                if (!dataUrl) throw new Error('no-frame');
 
-                const showFrame = (frame, button) => {
-                    img.src = frame.dataUrl;
-                    img.classList.remove('hidden');
-                    placeholder.classList.add('hidden');
-                    timeBadge.textContent = `Bild bei ${formatVideoTime(frame.at)}`;
-                    timeBadge.classList.remove('hidden');
-                    filmstrip.querySelectorAll('button').forEach(b => b.classList.toggle('is-selected', b === button));
-                };
-
-                filmstrip.innerHTML = '';
-                frames.forEach((frame, index) => {
-                    const btn = document.createElement('button');
-                    btn.type = 'button';
-                    btn.className = 'video-filmstrip-item' + (index === 0 ? ' is-selected' : '');
-                    btn.title = `Vorschaubild bei ${formatVideoTime(frame.at)} groß anzeigen`;
-                    btn.setAttribute('aria-label', btn.title);
-                    const thumb = document.createElement('img');
-                    thumb.src = frame.dataUrl;
-                    thumb.alt = '';
-                    const label = document.createElement('span');
-                    label.textContent = formatVideoTime(frame.at);
-                    btn.append(thumb, label);
-                    btn.addEventListener('click', ev => {
-                        ev.stopPropagation();
-                        showFrame(frame, btn);
-                    });
-                    filmstrip.appendChild(btn);
-                });
-                filmstrip.classList.toggle('hidden', frames.length < 2);
-                showFrame(frames[0], filmstrip.querySelector('button'));
-                status.textContent = frames.length > 1
-                    ? 'Das ist dein Video. Tippe unten auf ein Bild, um eine andere Stelle groß zu sehen.'
-                    : 'Das ist dein Video.';
+                img.src = dataUrl;
+                img.classList.remove('hidden');
+                placeholder.classList.add('hidden');
+                status.classList.add('hidden');
+                readyBadge.classList.remove('hidden');
             } catch (_) {
                 if (runId !== videoPreviewRunId) return;
                 // Z. B. MKV/Codecs, die der Browser nicht dekodieren kann. Die lokale
                 // Verarbeitung über FFmpeg/Whisper ist davon nicht betroffen.
                 img.classList.add('hidden');
                 placeholder.classList.remove('hidden');
-                icon.className = 'fa-solid fa-film text-2xl text-indigo-400';
-                placeholderText.textContent = 'Kein Vorschaubild im Browser möglich';
-                status.textContent = 'Für dieses Format kann der Browser kein Bild zeigen – verarbeitet werden kann es trotzdem.';
+                icon.className = 'fa-solid fa-film text-xl text-indigo-400';
+                status.textContent = 'Kein Vorschaubild im Browser möglich – verarbeitet werden kann das Video trotzdem.';
+                readyBadge.classList.remove('hidden');
             } finally {
                 video.removeAttribute('src');
                 video.load();
@@ -838,13 +799,11 @@
             document.getElementById('video-meta').textContent = formatFileSize(file.size);
             document.getElementById('video-preview-img').classList.add('hidden');
             document.getElementById('video-preview-placeholder').classList.remove('hidden');
-            document.getElementById('video-preview-time').classList.add('hidden');
             document.getElementById('video-preview-duration').classList.add('hidden');
-            document.getElementById('video-filmstrip').classList.add('hidden');
-            document.getElementById('video-filmstrip').innerHTML = '';
+            document.getElementById('video-ready-badge').classList.add('hidden');
             document.getElementById('video-change-hint').classList.remove('hidden');
             document.getElementById('start-analysis-btn').disabled = startInFlight;
-            buildVideoThumbnails(file, runId);
+            buildVideoThumbnail(file, runId);
         }
 
         function handleVideoSelect(ev) {
@@ -966,12 +925,23 @@
                 const idx = AGENT_STAGES.indexOf(li.dataset.stage);
                 li.classList.toggle('is-done', activeIndex >= 0 && idx < activeIndex);
                 li.classList.toggle('is-active', idx === activeIndex);
+                // Noch nicht dran: gedimmt wie deaktiviert, damit der Blick
+                // automatisch auf der aktiven Stufe landet.
+                li.classList.toggle('is-pending', activeIndex >= 0 && idx > activeIndex);
                 if (idx === activeIndex) li.setAttribute('aria-current', 'step');
                 else li.removeAttribute('aria-current');
                 const icon = li.querySelector('.agent-stage-icon i');
                 if (icon && idx < activeIndex) icon.className = 'fa-solid fa-check';
             });
-            if (speech) document.getElementById('agent-speech').textContent = speech;
+            if (speech) {
+                const speechEl = document.getElementById('agent-speech');
+                if (speechEl.textContent !== speech) {
+                    speechEl.textContent = speech;
+                    speechEl.classList.remove('speech-pop');
+                    void speechEl.offsetWidth; // Animation neu starten
+                    speechEl.classList.add('speech-pop');
+                }
+            }
             if (detail) document.getElementById('agent-live-detail').textContent = detail;
         }
 
@@ -1089,19 +1059,27 @@
                 setAgentStage('finish', 'Fertig! Schau dir die Vorschau in Ruhe an.', detail || 'Langversion, Short und Thumbnail sind bereit.');
                 document.querySelectorAll('#agent-stages li').forEach(li => {
                     li.classList.add('is-done');
-                    li.classList.remove('is-active');
+                    li.classList.remove('is-active', 'is-pending');
                     const icon = li.querySelector('.agent-stage-icon i');
                     if (icon) icon.className = 'fa-solid fa-check';
                 });
-            } else if (state === 'cancelled') {
-                document.getElementById('ai-status-title').textContent = 'Agent-Lauf abgebrochen';
-                setAgentAvatar('cancelled', 'fa-moon');
-                document.getElementById('agent-speech').textContent = 'Okay, ich lege mich wieder hin. Du kannst mich jederzeit neu wecken.';
-                if (detail) document.getElementById('agent-live-detail').textContent = detail;
             } else {
-                document.getElementById('ai-status-title').textContent = 'Da ist etwas schiefgegangen';
-                setAgentAvatar('error', 'fa-triangle-exclamation');
-                document.getElementById('agent-speech').textContent = 'Oh je, da bin ich gestolpert. Die Fehlermeldung hilft beim Weiterkommen.';
+                // Bei Abbruch/Fehler darf keine Stufe mehr als „läuft“ leuchten.
+                document.querySelectorAll('#agent-stages li').forEach(li => {
+                    if (li.classList.contains('is-active')) {
+                        li.classList.remove('is-active');
+                        li.classList.add('is-pending');
+                    }
+                });
+                if (state === 'cancelled') {
+                    document.getElementById('ai-status-title').textContent = 'Agent-Lauf abgebrochen';
+                    setAgentAvatar('cancelled', 'fa-moon');
+                    document.getElementById('agent-speech').textContent = 'Okay, ich lege mich wieder hin. Du kannst mich jederzeit neu wecken.';
+                } else {
+                    document.getElementById('ai-status-title').textContent = 'Da ist etwas schiefgegangen';
+                    setAgentAvatar('error', 'fa-triangle-exclamation');
+                    document.getElementById('agent-speech').textContent = 'Oh je, da bin ich gestolpert. Die Fehlermeldung hilft beim Weiterkommen.';
+                }
                 if (detail) document.getElementById('agent-live-detail').textContent = detail;
             }
             agentFeedbackActive = false;
