@@ -44,6 +44,14 @@ MODEL_SETUP = {"state": "idle", "pct": 0, "msg": "", "all_ready": False}
 _MODEL_SETUP_LOCK = threading.Lock()
 
 
+def _mark_job_error(job):
+    if job.get("state") == "cancelled":
+        return
+    detail = traceback.format_exc().strip()
+    print(detail)
+    job.update(state="error", msg=detail)
+
+
 def get_models_status_snapshot():
     status = media_ai.get_models_status(MODELS_DIR)
     with _MODEL_SETUP_LOCK:
@@ -129,8 +137,7 @@ def generate_custom_thumbnail_job(p):
         job.update(state="done", pct=100, msg=get_msg(ui_lang, "thumb_done"), thumbnail=out_custom.name)
     except Exception as e:
         if job.get("state") != "cancelled":
-            traceback.print_exc()
-            job.update(state="error", msg=str(e))
+            _mark_job_error(job)
 
 
 def analyze(p):
@@ -199,6 +206,7 @@ def analyze(p):
                 if tot:
                     job["pct"] = max(job.get("pct", 88), min(98, 88 + int(10 * (cur / max(tot, 1)))))
 
+            model_notes = []
             ai_highlights = media_ai.suggest_highlights(
                 all_word_objs,
                 raw_refs,
@@ -207,7 +215,10 @@ def analyze(p):
                 progress=_ai_progress,
                 language=lang_code,
                 allow_download=bool(settings.get("ai_allow_model_download", False)),
+                runtime_notes=model_notes,
             )
+            if model_notes:
+                job["log"] = "\n\n".join(model_notes)
             for h_idx, hl in enumerate(ai_highlights):
                 t_start = float(hl.get("t", 0.0))
                 t_dur = float(hl.get("d", 40.0))
@@ -228,8 +239,7 @@ def analyze(p):
         job.update(state="done", pct=100, msg=get_msg(ui_lang, "done"), refs=raw_refs, session_plan=plan)
     except Exception as e:
         if job.get("state") != "cancelled":
-            traceback.print_exc()
-            job.update(state="error", msg=str(e))
+            _mark_job_error(job)
 
 
 def render_short_only_job(p):
@@ -247,8 +257,7 @@ def render_short_only_job(p):
         job.update(state="done", pct=100, msg=get_msg(ui_lang, "done"), files=[out_short.name], session_plan=plan)
     except Exception as e:
         if job.get("state") != "cancelled":
-            traceback.print_exc()
-            job.update(state="error", msg=str(e))
+            _mark_job_error(job)
 
 
 def apply_long_slide_overlay_job(p):
@@ -284,8 +293,7 @@ def apply_long_slide_overlay_job(p):
         job.update(state="done", pct=100, msg=get_msg(ui_lang, "done"), files=[src_long.name], session_plan=plan, overlapping_shorts=overlapping, short_rerendered=short_rerendered, diagnostics=diag_event)
     except Exception as e:
         if job.get("state") != "cancelled":
-            traceback.print_exc()
-            job.update(state="error", msg=str(e))
+            _mark_job_error(job)
 
 
 def process(p):
@@ -306,8 +314,7 @@ def process(p):
         job.update(state="done", pct=100, msg=get_msg(ui_lang, "done"), files=[out_main.name, out_short.name], thumbnail=out_thumb.name if has_thumb else None)
     except Exception as e:
         if job.get("state") != "cancelled":
-            traceback.print_exc()
-            job.update(state="error", msg=str(e))
+            _mark_job_error(job)
 
 
 def _run_subjob(parent_job, sub_jid, fn, payload, start_pct, end_pct):
@@ -337,6 +344,8 @@ def _run_subjob(parent_job, sub_jid, fn, payload, start_pct, end_pct):
         raise InterruptedError("Cancelled")
     if sub_job.get("state") == "error":
         raise RuntimeError(sub_job.get("msg") or f"Teiljob {sub_jid} fehlgeschlagen")
+    if sub_job.get("log"):
+        parent_job["log"] = sub_job["log"]
     parent_job["pct"] = end_pct
     return sub_job
 
@@ -397,8 +406,7 @@ def run_agent_workflow_job(p):
         job.update(state="cancelled", msg=get_msg(ui_lang, "cancelled"))
     except Exception as e:
         if job.get("state") != "cancelled":
-            traceback.print_exc()
-            job.update(state="error", msg=str(e))
+            _mark_job_error(job)
 
 
 def upload_to_youtube_job(p):
@@ -422,5 +430,4 @@ def upload_to_youtube_job(p):
         job.update(state="done", pct=100, msg=get_msg(ui_lang, "yt_done"), youtube_url=f"https://youtu.be/{video_id}" if video_id else None)
     except Exception as e:
         if job.get("state") != "cancelled":
-            traceback.print_exc()
-            job.update(state="error", msg=str(e))
+            _mark_job_error(job)

@@ -1,9 +1,11 @@
 import hashlib
 import json
 import math
+import os
 import re
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -18,6 +20,12 @@ STYLE_TITLES = {
     "key_message": "Kernaussage",
     "emotional": "Emotionaler Moment (Textvorschlag)"
 }
+# Qwen2 on German sermon text is roughly 2–3 characters per token. The reply
+# and the instruction have to fit in the same window, otherwise llama.cpp
+# discards the prompt (n_keep = 0) and the highlight JSON comes from a fragment.
+HIGHLIGHT_N_CTX = 4096
+HIGHLIGHT_MAX_TOKENS = 400
+TRANSCRIPT_MAX_CHARS = 4500
 
 def _file_md5(path):
     digest = hashlib.md5()
@@ -101,7 +109,45 @@ def _download_highlight_model(model_dir, progress, allow_download=True):
     _download(HIGHLIGHT_MODEL_URL, target, progress, HIGHLIGHT_MODEL_SIZE, HIGHLIGHT_MODEL_MD5)
     return target
 
-def _timestamped_transcript(words, max_chars=14000):
+class _NativeStderr:
+    """Capture process stderr, including C/C++ writes from gpt4all, then restore it."""
+
+    def __enter__(self):
+        self.text = ""
+        self._chunks = []
+        self._saved = os.dup(2)
+        self._read, self._write = os.pipe()
+        os.dup2(self._write, 2)
+        self._thread = threading.Thread(target=self._drain, daemon=True)
+        self._thread.start()
+        return self
+
+    def _drain(self):
+        while True:
+            try:
+                chunk = os.read(self._read, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            self._chunks.append(chunk)
+
+    def __exit__(self, exc_type, exc, tb):
+        os.dup2(self._saved, 2)
+        os.close(self._write)
+        self._thread.join(timeout=2)
+        os.close(self._read)
+        self.text = b"".join(self._chunks).decode("utf-8", errors="replace")
+        if self.text:
+            try:
+                os.write(2, self.text.encode("utf-8", errors="replace"))
+            except OSError:
+                pass
+        os.close(self._saved)
+        return False
+
+
+def _timestamped_transcript(words, max_chars=TRANSCRIPT_MAX_CHARS):
     lines = []
     chunk, chunk_start, chunk_end = [], 0.0, 0.0
     for word in words:
@@ -125,7 +171,16 @@ def _timestamped_transcript(words, max_chars=14000):
     selected = lines[::stride]
     if selected[-1] != lines[-1]:
         selected.append(lines[-1])
-    return "\n".join(selected)
+    text = "\n".join(selected)
+    if len(text) <= max_chars:
+        return text
+    marker = "\n...\n"
+    head_budget = max(0, (max_chars - len(marker)) // 2)
+    tail_budget = max(0, max_chars - len(marker) - head_budget)
+    head = text[:head_budget].rsplit("\n", 1)[0] or text[:head_budget]
+    tail_slice = text[-tail_budget:] if tail_budget else ""
+    tail = tail_slice.split("\n", 1)[-1] if "\n" in tail_slice else tail_slice
+    return f"{head}{marker}{tail}"[:max_chars]
 
 def _fallback_candidates(words, refs, duration, language="de"):
     starts = [float(ref.get("t", 0)) for ref in refs[:1]]
@@ -154,12 +209,14 @@ def _fallback_candidates(words, refs, duration, language="de"):
         })
     return candidates
 
-def suggest_highlights(words, refs, duration, model_dir, progress=None, language="de", allow_download=False):
+def suggest_highlights(words, refs, duration, model_dir, progress=None, language="de", allow_download=False, runtime_notes=None):
     lang = "en" if str(language or "de").lower().startswith("en") else "de"
     fallback = _fallback_candidates(words, refs, duration, language=lang)
     transcript = _timestamped_transcript(words)
     if not transcript:
         return fallback
+    notes = runtime_notes if runtime_notes is not None else []
+    captured = None
     try:
         model_path = _download_highlight_model(model_dir, progress, allow_download=allow_download)
         if model_path is None:
@@ -172,50 +229,51 @@ def suggest_highlights(words, refs, duration, model_dir, progress=None, language
                 progress(msg, 0, 1)
             return fallback
         from gpt4all import GPT4All
-        model = GPT4All(
-            model_name=model_path.name,
-            model_path=str(model_path.parent),
-            allow_download=False,
-            device="cpu",
-            n_ctx=4096,
-            n_threads=max(1, min(8, __import__("os").cpu_count() or 2))
-        )
-        if lang == "en":
-            model.config["systemPrompt"] = "<|im_start|>system\nYou analyze English sermon transcripts. Never invent quotes.<|im_end|>\n"
-            prompt = (
-                "Analyze this English sermon transcript. Pick exactly three distinct, contiguous "
-                "segments of 25 to 55 seconds each: style teaching (explanation/doctrine), key_message "
-                "(concise core takeaway), and emotional (emotionally phrased passage based on text only; "
-                "audio tone is unavailable). Use only existing timestamp ranges. "
-                "Output only a JSON array of objects {style,start_seconds,end_seconds,quote}. "
-                "quote must be a short verbatim quote from the transcript. No invented words.\n\n"
-                f"Timestamped transcript:\n{transcript}"
+        with _NativeStderr() as captured:
+            model = GPT4All(
+                model_name=model_path.name,
+                model_path=str(model_path.parent),
+                allow_download=False,
+                device="cpu",
+                n_ctx=HIGHLIGHT_N_CTX,
+                n_threads=max(1, min(8, os.cpu_count() or 2))
             )
-            progress_msg = "Generating three local highlight suggestions..."
-            source_label = "Local text model"
-            title_map = {"teaching": "Teaching & Scripture", "key_message": "Key Message", "emotional": "Emotional Moment (text-based)"}
-        else:
-            model.config["systemPrompt"] = "<|im_start|>system\nDu analysierst deutsche Predigttranskripte. Erfinde keine Zitate.<|im_end|>\n"
-            prompt = (
-                "Analysiere dieses deutsche Predigt-Transkript. Wähle genau drei verschiedene, zusammenhängende "
-                "Stellen von jeweils 25 bis 55 Sekunden: style teaching (Erklärung/Lehre), key_message "
-                "(prägnante Kernaussage) und emotional (emotional formulierte Aussage anhand des Textes; "
-                "Audio-Stimmung ist nicht verfügbar). Nutze ausschließlich vorhandene Zeitbereiche. "
-                "Gib nur ein JSON-Array mit Objekten {style,start_seconds,end_seconds,quote} aus. "
-                "quote muss ein kurzes wörtliches Zitat aus dem Transkript sein. Keine erfundenen Worte.\n\n"
-                f"Transkript mit Zeitbereichen:\n{transcript}"
-            )
-            progress_msg = "Erstelle drei lokale Highlight-Vorschläge..."
-            source_label = "Lokales Textmodell"
-            title_map = STYLE_TITLES
-        model.config["promptTemplate"] = "<|im_start|>user\n{0}<|im_end|>\n<|im_start|>assistant\n{1}<|im_end|>"
-        if progress:
-            progress(progress_msg, 0, 1)
-        try:
-            with model.chat_session():
-                response = model.generate(prompt, max_tokens=500, temp=0.1, top_p=0.8)
-        finally:
-            model.close()
+            if lang == "en":
+                model.config["systemPrompt"] = "<|im_start|>system\nYou analyze English sermon transcripts. Never invent quotes.<|im_end|>\n"
+                prompt = (
+                    "Analyze this English sermon transcript. Pick exactly three distinct, contiguous "
+                    "segments of 25 to 55 seconds each: style teaching (explanation/doctrine), key_message "
+                    "(concise core takeaway), and emotional (emotionally phrased passage based on text only; "
+                    "audio tone is unavailable). Use only existing timestamp ranges. "
+                    "Output only a JSON array of objects {style,start_seconds,end_seconds,quote}. "
+                    "quote must be a short verbatim quote from the transcript. No invented words.\n\n"
+                    f"Timestamped transcript:\n{transcript}"
+                )
+                progress_msg = "Generating three local highlight suggestions..."
+                source_label = "Local text model"
+                title_map = {"teaching": "Teaching & Scripture", "key_message": "Key Message", "emotional": "Emotional Moment (text-based)"}
+            else:
+                model.config["systemPrompt"] = "<|im_start|>system\nDu analysierst deutsche Predigttranskripte. Erfinde keine Zitate.<|im_end|>\n"
+                prompt = (
+                    "Analysiere dieses deutsche Predigt-Transkript. Wähle genau drei verschiedene, zusammenhängende "
+                    "Stellen von jeweils 25 bis 55 Sekunden: style teaching (Erklärung/Lehre), key_message "
+                    "(prägnante Kernaussage) und emotional (emotional formulierte Aussage anhand des Textes; "
+                    "Audio-Stimmung ist nicht verfügbar). Nutze ausschließlich vorhandene Zeitbereiche. "
+                    "Gib nur ein JSON-Array mit Objekten {style,start_seconds,end_seconds,quote} aus. "
+                    "quote muss ein kurzes wörtliches Zitat aus dem Transkript sein. Keine erfundenen Worte.\n\n"
+                    f"Transkript mit Zeitbereichen:\n{transcript}"
+                )
+                progress_msg = "Erstelle drei lokale Highlight-Vorschläge..."
+                source_label = "Lokales Textmodell"
+                title_map = STYLE_TITLES
+            model.config["promptTemplate"] = "<|im_start|>user\n{0}<|im_end|>\n<|im_start|>assistant\n{1}<|im_end|>"
+            if progress:
+                progress(progress_msg, 0, 1)
+            try:
+                with model.chat_session():
+                    response = model.generate(prompt, max_tokens=HIGHLIGHT_MAX_TOKENS, temp=0.1, top_p=0.8)
+            finally:
+                model.close()
         match = re.search(r"\[.*\]", response, re.DOTALL)
         parsed = json.loads(match.group(0)) if match else []
         valid = {}
@@ -252,6 +310,10 @@ def suggest_highlights(words, refs, duration, model_dir, progress=None, language
         if progress:
             progress(f"Textmodell nicht verfügbar; nutze Zeitvorschläge ({error})", 0, 1)
         return fallback
+    finally:
+        text = (getattr(captured, "text", "") or "").strip()
+        if text:
+            notes.append(text)
 
 def track_speaker_centers(source, ffmpeg, start, duration, face_model, temp_root):
     import cv2

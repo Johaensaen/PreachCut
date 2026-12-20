@@ -522,6 +522,7 @@
                         clearInterval(mainInterval); mainInterval = null;
                         progSec.classList.add('hidden');
                         if (data.state === 'error') showErrorPopup(data.msg || 'Unbekannter Fehler im Backend.');
+                        else if (data.log) showErrorPopup(data.log);
                         if (onDone) onDone(data);
                     }
                 } catch (e) {
