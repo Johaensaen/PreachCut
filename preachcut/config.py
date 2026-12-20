@@ -74,6 +74,10 @@ DEFAULT_SETTINGS = {
     "render_quality": "high",
     "audio_mastering_enabled": True,
     "smart_trim_enabled": True,
+    "short_captions_enabled": True,
+    "verse_lower_thirds_enabled": True,
+    "short_count": 3,
+    "endcard_enabled": True,
     "notifications": {
         "email_enabled": False,
         "email_to": "",

@@ -151,6 +151,26 @@
                         <input type="checkbox" id="set-smart-trim" checked class="rounded bg-slate-950 border-slate-700">
                         <span>Intelligenter Schnitt (Sprache erkennen statt fester 15/10 s)</span>
                     </label>
+                    <label class="flex items-center gap-2 text-xs text-slate-200">
+                        <input type="checkbox" id="set-short-captions" checked class="rounded bg-slate-950 border-slate-700">
+                        <span>Untertitel im Short (Wort für Wort, eingebrannt)</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs text-slate-200">
+                        <input type="checkbox" id="set-verse-lower-thirds" checked class="rounded bg-slate-950 border-slate-700">
+                        <span>Bibelstellen als Einblendung in der Langversion</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs text-slate-200">
+                        <span>Shorts erstellen</span>
+                        <select id="set-short-count" class="bg-slate-950 border border-slate-700 rounded-lg p-1.5 text-xs text-slate-200">
+                            <option value="1">1 (nur der beste)</option>
+                            <option value="2">2 unterschiedliche</option>
+                            <option value="3">3 unterschiedliche</option>
+                        </select>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs text-slate-200">
+                        <input type="checkbox" id="set-endcard" checked class="rounded bg-slate-950 border-slate-700">
+                        <span>Endcard (Langversion: weitere Predigten, Short: ganze Predigt)</span>
+                    </label>
                 </div>
             </div>
             <div class="flex flex-wrap items-center justify-between gap-4 border-t border-slate-800 pt-4">
@@ -281,6 +301,7 @@
                 <div class="lg:col-span-2 space-y-2">
                     <span class="text-xs font-bold text-indigo-300">16:9 Langversion (Vorschau)</span>
                     <video id="agent-preview-long-video" controls class="w-full rounded-xl bg-black border border-slate-800 max-h-80"></video>
+                    <a id="srt-download-link" href="/output/Sermon_Untertitel.srt" download class="hidden text-xs text-indigo-300 hover:text-indigo-200"><i class="fa-solid fa-closed-captioning"></i> Untertitel-Datei (SRT) für YouTube herunterladen</a>
                 </div>
                 <div class="space-y-2">
                     <span class="text-xs font-bold text-purple-300">9:16 Short (Vorschau)</span>
@@ -291,6 +312,11 @@
             <div class="space-y-2">
                 <h3 class="text-xs font-bold uppercase text-slate-300">9:16 Short-Kandidaten &amp; Gemeinde-Layer</h3>
                 <div id="short-candidates-list" class="space-y-2"></div>
+            </div>
+
+            <div id="rendered-shorts-wrap" class="space-y-2 hidden">
+                <h3 class="text-xs font-bold uppercase text-slate-300">Fertige Shorts (beste zuerst)</h3>
+                <div id="rendered-shorts-list" class="grid grid-cols-1 sm:grid-cols-3 gap-4"></div>
             </div>
 
             <div id="agent-upload-box" class="grid grid-cols-1 md:grid-cols-3 gap-4 scroll-anchor">
@@ -874,7 +900,8 @@
                 titleLine.textContent = `${c.label || 'Stelle'} `;
                 const timeSpan = document.createElement('span');
                 timeSpan.className = 'text-slate-400';
-                timeSpan.textContent = `(${c.start_sec}s – ${c.end_sec}s)`;
+                const dur = c.duration_sec || Math.round((c.end_sec - c.start_sec) * 10) / 10;
+                timeSpan.textContent = `(${c.start_sec}s – ${c.end_sec}s · ${dur}s)`;
                 titleLine.appendChild(timeSpan);
                 if (c.source) {
                     const srcBadge = document.createElement('span');
@@ -883,6 +910,18 @@
                     titleLine.appendChild(srcBadge);
                 }
 
+                if (c.score !== undefined && c.score !== null) {
+                    const scoreBadge = document.createElement('span');
+                    scoreBadge.className = 'px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-semibold';
+                    scoreBadge.textContent = `Score ${c.score}`;
+                    titleLine.appendChild(scoreBadge);
+                }
+                if ((c.score_reasons || []).length) {
+                    const reasons = document.createElement('div');
+                    reasons.className = 'text-[11px] text-slate-400';
+                    reasons.textContent = c.score_reasons.join(' · ');
+                    info.appendChild(reasons);
+                }
                 const snippet = document.createElement('div');
                 snippet.className = 'text-xs text-slate-300 truncate';
                 snippet.textContent = c.text || '';
@@ -917,6 +956,36 @@
                 row.appendChild(info);
                 row.appendChild(controls);
                 box.appendChild(row);
+            });
+        }
+
+
+        function renderRenderedShorts(shorts) {
+            const wrap = document.getElementById('rendered-shorts-wrap');
+            const list = document.getElementById('rendered-shorts-list');
+            list.innerHTML = '';
+            if (!shorts || !shorts.length) { wrap.classList.add('hidden'); return; }
+            wrap.classList.remove('hidden');
+            shorts.forEach((sh, i) => {
+                const box = document.createElement('div');
+                box.className = 'space-y-1.5';
+                const title = document.createElement('p');
+                title.className = 'text-xs font-bold text-purple-300';
+                title.textContent = `Short ${i + 1}: ${sh.label || 'Highlight'}${sh.duration_sec ? ` · ${sh.duration_sec}s` : ''}`;
+                const video = document.createElement('video');
+                video.controls = true;
+                video.className = 'w-full rounded-xl bg-black border border-slate-800 max-h-72';
+                video.src = `/output/${sh.file}?t=${Date.now()}`;
+                const meta = document.createElement('p');
+                meta.className = 'text-[11px] text-slate-400';
+                meta.textContent = (sh.score_reasons || []).join(' · ');
+                const dl = document.createElement('a');
+                dl.href = `/output/${sh.file}`;
+                dl.setAttribute('download', '');
+                dl.className = 'text-xs text-indigo-300 hover:text-indigo-200';
+                dl.textContent = 'Herunterladen';
+                box.append(title, video, meta, dl);
+                list.appendChild(box);
             });
         }
 
@@ -1402,7 +1471,12 @@
                     const trimInfo = plan.trim?.source === 'agent_smart'
                         ? ` Schnitt: Sprache erkannt, Beginn bei ${Math.round(plan.trim.start_sec)} s, Ende bei ${Math.round(plan.trim.end_sec)} s.`
                         : '';
-                    document.getElementById('agent-summary-text').textContent = (plan.slides_check?.notice || 'Bereit zur Prüfung.') + trimInfo;
+                    const chapterInfo = (plan.chapters || []).length >= 3
+                        ? ` ${plan.chapters.length} Kapitelmarken stehen in der Beschreibung.`
+                        : '';
+                    document.getElementById('agent-summary-text').textContent = (plan.slides_check?.notice || 'Bereit zur Prüfung.') + trimInfo + chapterInfo;
+                    document.getElementById('srt-download-link').classList.toggle('hidden', !plan.subtitles);
+                    renderRenderedShorts(plan.rendered_shorts || []);
                     refreshPreviews(true);
                     const card = document.getElementById('agent-result-card');
                     card.classList.remove('hidden');
@@ -1518,7 +1592,11 @@
                         ai_allow_model_download: document.getElementById('set-allow-model-dl').checked,
                         render_quality: document.getElementById('set-render-quality').value,
                         audio_mastering_enabled: document.getElementById('set-audio-mastering').checked,
-                        smart_trim_enabled: document.getElementById('set-smart-trim').checked
+                        smart_trim_enabled: document.getElementById('set-smart-trim').checked,
+                        short_captions_enabled: document.getElementById('set-short-captions').checked,
+                        verse_lower_thirds_enabled: document.getElementById('set-verse-lower-thirds').checked,
+                        short_count: parseInt(document.getElementById('set-short-count').value, 10),
+                        endcard_enabled: document.getElementById('set-endcard').checked
                     })
                 });
                 document.getElementById('settings-panel').classList.add('hidden');
@@ -1601,6 +1679,10 @@
                 document.getElementById('set-render-quality').value = st.render_quality === 'fast' ? 'fast' : 'high';
                 document.getElementById('set-audio-mastering').checked = st.audio_mastering_enabled !== false;
                 document.getElementById('set-smart-trim').checked = st.smart_trim_enabled !== false;
+                document.getElementById('set-short-captions').checked = st.short_captions_enabled !== false;
+                document.getElementById('set-verse-lower-thirds').checked = st.verse_lower_thirds_enabled !== false;
+                document.getElementById('set-short-count').value = String(st.short_count || 3);
+                document.getElementById('set-endcard').checked = st.endcard_enabled !== false;
                 updateModeUi(st.work_mode || 'agent');
                 checkModelsStatus();
             } catch (e) {

@@ -109,6 +109,29 @@ def _download_highlight_model(model_dir, progress, allow_download=True):
     _download(HIGHLIGHT_MODEL_URL, target, progress, HIGHLIGHT_MODEL_SIZE, HIGHLIGHT_MODEL_MD5)
     return target
 
+# gpt4all probiert beim Laden GPU-Backends (CUDA/Kompute), auch wenn wir
+# ausdrücklich device="cpu" anfordern. Auf Rechnern ohne passende
+# CUDA-Installation meldet Windows dann z. B.
+#   Failed to load llamamodel-mainline-cuda.dll: LoadLibraryExW failed with error 0x7e
+# Das ist kein Fehler des Laufs – das Modell läuft danach normal auf der
+# CPU weiter. Diese Zeilen werden deshalb weder ins Terminal noch als
+# Backend-Hinweis-Popup durchgereicht.
+_HARMLESS_NATIVE_PATTERNS = (
+    re.compile(r"^Failed to load llamamodel-.*\.dll: LoadLibraryExW failed with error 0x[0-9a-fA-F]+\s*$"),
+    re.compile(r"^Failed to load .*kompute.*\.dll: LoadLibraryExW failed with error 0x[0-9a-fA-F]+\s*$", re.IGNORECASE),
+)
+
+
+def clean_native_stderr(text):
+    """Bekannte harmlose Backend-Probe-Zeilen aus nativer Ausgabe entfernen."""
+    kept = []
+    for line in (text or "").splitlines():
+        if any(pattern.match(line.strip()) for pattern in _HARMLESS_NATIVE_PATTERNS):
+            continue
+        kept.append(line)
+    return "\n".join(kept).strip()
+
+
 class _NativeStderr:
     """Capture process stderr, including C/C++ writes from gpt4all, then restore it."""
 
@@ -137,10 +160,11 @@ class _NativeStderr:
         os.close(self._write)
         self._thread.join(timeout=2)
         os.close(self._read)
-        self.text = b"".join(self._chunks).decode("utf-8", errors="replace")
+        self.text = clean_native_stderr(
+            b"".join(self._chunks).decode("utf-8", errors="replace"))
         if self.text:
             try:
-                os.write(2, self.text.encode("utf-8", errors="replace"))
+                os.write(2, (self.text + "\n").encode("utf-8", errors="replace"))
             except OSError:
                 pass
         os.close(self._saved)

@@ -353,6 +353,223 @@ def build_custom_thumbnail(best_scene, out_custom, thumb_title, tpl_path=None):
     if best_scene and not best_scene.exists():
         shutil.copy(str(out_custom), str(best_scene))
 
+# --- Untertitel, Hook & Bibelstellen-Lower-Thirds (Paket 2) ---
+
+def load_word_timestamps(session_dir):
+    """Wort-Zeitstempel aus der Analyse laden (words.json) oder []."""
+    try:
+        words = json.loads((Path(session_dir) / "words.json").read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    cleaned = []
+    for w in words or []:
+        text = str(w.get("word") or "").strip()
+        if not text:
+            continue
+        try:
+            start, end = float(w["start"]), float(w.get("end", w["start"]))
+        except Exception:
+            continue
+        cleaned.append({"start": start, "end": max(end, start + 0.05), "word": text})
+    return sorted(cleaned, key=lambda w: w["start"])
+
+
+def group_caption_words(words, max_words=4, max_chars=24, max_gap=0.8):
+    """Wörter in kurze, gut lesbare Untertitel-Gruppen packen."""
+    groups, current = [], []
+    for w in words:
+        if current:
+            gap = w["start"] - current[-1]["end"]
+            chars = sum(len(x["word"]) + 1 for x in current) + len(w["word"])
+            sentence_end = current[-1]["word"].endswith((".", "!", "?", "…"))
+            if gap > max_gap or len(current) >= max_words or chars > max_chars or sentence_end:
+                groups.append(current)
+                current = []
+        current.append(w)
+    if current:
+        groups.append(current)
+    return groups
+
+
+def _ass_time(seconds):
+    seconds = max(0.0, float(seconds))
+    h = int(seconds // 3600)
+    m = int((seconds % 3600) // 60)
+    s = seconds % 60
+    return f"{h}:{m:02d}:{s:05.2f}"
+
+
+def _ass_escape(text):
+    return str(text or "").replace("\\", "").replace("{", "(").replace("}", ")").replace("\n", " ")
+
+
+def build_short_captions_ass(session_dir, clip_start, clip_dur, hook_title=""):
+    """ASS-Datei mit Wort-für-Wort-Untertiteln für den 9:16-Short bauen.
+
+    Die meisten schauen Shorts stumm: große, gut lesbare Captions in der
+    Safe Zone (oberhalb der App-Buttons), aktuelles Wort wird per Karaoke
+    von Grau auf Weiß gefüllt. Dazu ein Hook-Titel in den ersten Sekunden.
+    Gibt den Dateipfad zurück oder None, wenn keine Wörter im Ausschnitt.
+    """
+    if not get_settings().get("short_captions_enabled", True):
+        return None
+    words = [
+        {"start": w["start"] - clip_start, "end": w["end"] - clip_start, "word": w["word"]}
+        for w in load_word_timestamps(session_dir)
+        if w["end"] > clip_start and w["start"] < clip_start + clip_dur
+    ]
+    words = [{"start": max(0.0, w["start"]), "end": min(clip_dur, w["end"]), "word": w["word"]}
+             for w in words]
+    if not words:
+        return None
+    brand = get_brand()
+    accent = hex_to_rgb(brand.get("colors", {}).get("secondary"), (56, 189, 248))
+    # ASS-Farben sind &HAABBGGRR.
+    accent_ass = f"&H00{accent[2]:02X}{accent[1]:02X}{accent[0]:02X}"
+    header = (
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 2\n\n"
+        "[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
+        "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
+        "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        # Caption: unten, aber oberhalb der Shorts-UI (MarginV 430)
+        f"Style: Caption,Arial,68,&H00FFFFFF,&H009E9E9E,&H00000000,&H96000000,"
+        f"-1,0,0,0,100,100,0,0,1,6,2,2,70,70,430,1\n"
+        # Hook: oben in der Safe Zone
+        f"Style: Hook,Arial,58,{accent_ass},&H00FFFFFF,&H00000000,&H96000000,"
+        f"-1,0,0,0,100,100,0,0,1,5,2,8,80,80,190,1\n\n"
+        "[Events]\n"
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    )
+    events = []
+    hook = " ".join(str(hook_title or "").split())[:64]
+    if hook:
+        events.append(
+            f"Dialogue: 1,{_ass_time(0)},{_ass_time(min(2.4, clip_dur))},Hook,,0,0,0,,"
+            f"{{\\fad(150,250)}}{_ass_escape(hook)}")
+    groups = group_caption_words(words)
+    for idx, group in enumerate(groups):
+        start = group[0]["start"]
+        end = group[-1]["end"] + 0.18
+        if idx + 1 < len(groups):
+            end = min(end, groups[idx + 1][0]["start"])
+        end = min(end, clip_dur)
+        if end <= start:
+            continue
+        parts = []
+        for wi, w in enumerate(group):
+            next_start = group[wi + 1]["start"] if wi + 1 < len(group) else w["end"]
+            karaoke_cs = max(8, int(round((next_start - w["start"]) * 100)))
+            parts.append(f"{{\\k{karaoke_cs}}}{_ass_escape(w['word'])}")
+        events.append(
+            f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},Caption,,0,0,0,,"
+            + " ".join(parts))
+    if not events:
+        return None
+    ass_path = Path(session_dir) / "short_captions.ass"
+    ass_path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
+    return ass_path
+
+
+def _subtitles_filter(ass_path):
+    """subtitles-Filter mit sicher maskiertem Pfad (auch Windows C:\\...)."""
+    path = str(ass_path).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+    return f"subtitles=filename='{path}'"
+
+
+def _srt_time(seconds):
+    seconds = max(0.0, float(seconds))
+    h = int(seconds // 3600)
+    m = int((seconds % 3600) // 60)
+    s = int(seconds % 60)
+    ms = int(round((seconds - int(seconds)) * 1000))
+    if ms == 1000:
+        s, ms = s + 1, 0
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def write_srt_subtitles(session_dir, out_path, trim_start, active_dur):
+    """SRT-Untertitel für die Langversion (YouTube-Upload) schreiben.
+
+    Zeitstempel sind relativ zum Schnittanfang. Gibt den Pfad zurück
+    oder None, wenn kein Transkript vorhanden ist.
+    """
+    words = [
+        {"start": max(0.0, w["start"] - trim_start),
+         "end": min(active_dur, w["end"] - trim_start), "word": w["word"]}
+        for w in load_word_timestamps(session_dir)
+        if w["end"] > trim_start and w["start"] < trim_start + active_dur
+    ]
+    if not words:
+        return None
+    lines = []
+    groups = group_caption_words(words, max_words=9, max_chars=46, max_gap=1.0)
+    for idx, group in enumerate(groups, start=1):
+        start, end = group[0]["start"], max(group[-1]["end"], group[0]["start"] + 0.6)
+        lines.append(f"{idx}\n{_srt_time(start)} --> {_srt_time(end)}\n"
+                     f"{' '.join(w['word'] for w in group)}\n")
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text("\n".join(lines), encoding="utf-8")
+    return out_path
+
+
+def render_verse_lower_third(ref, text, out_path):
+    """Bibelstellen-Einblendung als PNG mit transparentem Hintergrund."""
+    from PIL import Image, ImageDraw
+    brand = get_brand()
+    primary_rgb = hex_to_rgb(brand.get("colors", {}).get("primary"), (79, 70, 229))
+    accent_rgb = hex_to_rgb(brand.get("colors", {}).get("secondary"), (56, 189, 248))
+    img = Image.new("RGBA", (1920, 1080), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    ref_font = load_pillow_font(44, bold=True)
+    text_font = load_pillow_font(34, bold=False)
+    lines = wrap_text_lines(draw, " ".join(str(text or "").split()), text_font, 1180, max_lines=2)
+    box_h = 92 + (len(lines) * 46 if lines else 0)
+    x0, y1 = 90, 990
+    y0 = y1 - box_h
+    draw.rounded_rectangle((x0, y0, x0 + 1280, y1), radius=22, fill=(10, 15, 30, 205))
+    draw.rounded_rectangle((x0, y0, x0 + 14, y1), radius=7, fill=accent_rgb + (255,))
+    draw.text((x0 + 44, y0 + 22), str(ref or "").strip(), fill=accent_rgb + (255,), font=ref_font)
+    y = y0 + 84
+    for line in lines:
+        draw.text((x0 + 44, y), line, fill=(248, 250, 252, 255), font=text_font)
+        y += 46
+    img.save(str(out_path), format="PNG")
+    return out_path
+
+
+def verse_lower_third_overlays(segments, session_dir, trim_start, active_dur):
+    """Lower-Third-Overlays für erkannte Bibelstellen vorbereiten.
+
+    Gibt eine Liste (png_path, start_rel, end_rel) zurück. Stellen, deren
+    Folie schon im Video zu sehen ist, werden übersprungen (doppelt wäre
+    unruhig), ebenso reine Tag-Treffer und zu dichte Wiederholungen.
+    """
+    if not get_settings().get("verse_lower_thirds_enabled", True):
+        return []
+    overlays, last_end = [], -10.0
+    for seg in segments or []:
+        ref = str(seg.get("ref") or "").strip()
+        if not ref or ref.lower().startswith("tag:") or seg.get("slide_present_in_video"):
+            continue
+        start = float(seg.get("t") or 0.0) - trim_start
+        if start < 1.0 or start > active_dur - 3.0 or start < last_end + 4.0:
+            continue
+        text = str(seg.get("text") or "")
+        duration = min(9.0, max(5.0, 3.5 + len(text) / 28.0))
+        end = min(active_dur - 0.7, start + duration)
+        png = Path(session_dir) / f"lower_third_{len(overlays) + 1}.png"
+        try:
+            render_verse_lower_third(ref, text, png)
+        except Exception:
+            continue
+        overlays.append((png, round(start, 2), round(end, 2)))
+        last_end = end
+        if len(overlays) >= 12:
+            break
+    return overlays
+
 
 def build_vertical_filter(src, d, clip_start, clip_dur):
     settings = get_settings()
@@ -384,15 +601,26 @@ def render_short_clip(src, d, out_short, chosen_cand, total_dur, job, ui_lang, s
     # Audio-Fades gegen Klicken; Lautheit wie bei der Langversion.
     audio_filter = build_audio_filter(src, clip_start, clip_dur, job=job, fade_in=0.05, fade_out=0.3)
     audio_args = (["-af", audio_filter] if audio_filter else []) + audio_encode_args(profile)
+    hook_title = ""
+    if chosen_cand:
+        hook_title = chosen_cand.get("title") or chosen_cand.get("label") or ""
+    captions_ass = build_short_captions_ass(d, clip_start, clip_dur, hook_title=hook_title)
+    captions_filter = _subtitles_filter(captions_ass) if captions_ass else ""
     if chosen_cand and chosen_cand.get("use_brand_overlay"):
         overlay_img = d / Path(chosen_cand["patched_slide_file"]).name if chosen_cand.get("patched_slide_file") else (d / "short_brand_layer.jpg")
         if not overlay_img.exists():
             render_brand_short_overlay_image(chosen_cand.get("label", ""), chosen_cand.get("text", ""), overlay_img)
-        cmd = [ff, "-y", "-loop", "1", "-framerate", "25", "-t", f"{clip_dur}", "-i", str(overlay_img), "-ss", f"{clip_start}", "-t", f"{clip_dur}", "-i", str(src), "-map", "0:v", "-map", "1:a?"] + video_encode_args(profile) + audio_args + ["-movflags", "+faststart", str(out_short)]
+        brand_vf = "format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+        if captions_filter:
+            brand_vf += "," + captions_filter
+        cmd = [ff, "-y", "-loop", "1", "-framerate", "25", "-t", f"{clip_dur}", "-i", str(overlay_img), "-ss", f"{clip_start}", "-t", f"{clip_dur}", "-i", str(src), "-vf", brand_vf, "-map", "0:v", "-map", "1:a?"] + video_encode_args(profile) + audio_args + ["-movflags", "+faststart", str(out_short)]
     else:
         vf = build_vertical_filter(src, d, clip_start, clip_dur)
+        if captions_filter:
+            vf += "," + captions_filter
         cmd = [ff, "-y", "-ss", f"{clip_start}", "-t", f"{clip_dur}", "-i", str(src), "-vf", vf] + video_encode_args(profile) + audio_args + ["-movflags", "+faststart", str(out_short)]
     run_ffmpeg_with_logging(cmd, job, get_msg(ui_lang, "rendering_short"), start_pct, end_pct, total_duration=clip_dur)
+    append_endcard(out_short, "short", 2.5, job=job, work_dir=d)
 
 
 def long_video_filter(src, duration):
@@ -411,20 +639,138 @@ def long_video_filter(src, duration):
     )
 
 
-def render_long_video(src, out_main, trim_start, active_dur, job, ui_lang, start_pct=10, end_pct=74):
+def render_long_video(src, out_main, trim_start, active_dur, job, ui_lang, start_pct=10, end_pct=74,
+                      segments=None, session_dir=None):
     ff = get_ffmpeg()
     profile = get_quality_profile()
     audio_filter = build_audio_filter(src, trim_start, active_dur, job=job)
+    overlays = verse_lower_third_overlays(segments, session_dir, trim_start, active_dur) \
+        if session_dir else []
+    video_filter = long_video_filter(src, active_dur)
+    overlay_inputs = []
+    if overlays:
+        video_filter = video_filter.replace("[vout]", "[vbase]")
+        prev = "vbase"
+        for idx, (png, start, end) in enumerate(overlays):
+            overlay_inputs += ["-loop", "1", "-t", f"{active_dur}", "-i", str(png)]
+            fade_out_start = max(start + 0.4, end - 0.4)
+            video_filter += (
+                f";[{idx + 1}:v]format=rgba,"
+                f"fade=t=in:st={start}:d=0.4:alpha=1,"
+                f"fade=t=out:st={fade_out_start}:d=0.4:alpha=1[lt{idx}];"
+                f"[{prev}][lt{idx}]overlay=0:0:enable='between(t,{start},{end})'"
+            )
+            prev = f"vlt{idx}"
+            video_filter += f"[{prev}]"
+        video_filter += f";[{prev}]null[vout]"
     # Keine erzwungene Framerate mehr: die Original-Framerate bleibt erhalten,
     # sonst ruckelt es bei 30/50-fps-Aufnahmen.
-    cmd = [ff, "-y", "-ss", f"{trim_start}", "-t", f"{active_dur}", "-i", str(src),
-           "-filter_complex", long_video_filter(src, active_dur),
-           "-map", "[vout]", "-map", "0:a?"]
+    cmd = [ff, "-y", "-ss", f"{trim_start}", "-t", f"{active_dur}", "-i", str(src)]
+    cmd += overlay_inputs
+    cmd += ["-filter_complex", video_filter, "-map", "[vout]", "-map", "0:a?"]
     cmd += video_encode_args(profile)
     if audio_filter:
         cmd += ["-af", audio_filter] + audio_encode_args(profile)
     cmd += ["-movflags", "+faststart", str(out_main)]
     run_ffmpeg_with_logging(cmd, job, get_msg(ui_lang, "rendering_split"), start_pct, end_pct, total_duration=active_dur)
+    append_endcard(out_main, "long", 5.0, job=job, work_dir=session_dir)
+
+def render_endcard_image(kind, out_path):
+    """Endcard im Gemeinde-Branding (16:9 Langversion oder 9:16 Short).
+
+    Langversion: Dank + Hinweis auf weitere Predigten. Short: Hinweis
+    auf die ganze Predigt auf dem Kanal – das ist der eigentliche
+    Zweck eines Shorts. Keine nachgebauten Buttons, die nicht klickbar
+    wären; YouTube-Endscreens lassen sich im Studio darüberlegen.
+    """
+    from PIL import Image, ImageDraw
+    brand = get_brand()
+    bg_rgb = hex_to_rgb(brand.get("colors", {}).get("short_bg"), (15, 23, 42))
+    primary_rgb = hex_to_rgb(brand.get("colors", {}).get("primary"), (79, 70, 229))
+    accent_rgb = hex_to_rgb(brand.get("colors", {}).get("secondary"), (56, 189, 248))
+    fg_rgb = hex_to_rgb(brand.get("colors", {}).get("short_fg"), (248, 250, 252))
+    church = (brand.get("church_name") or "").strip()
+    if kind == "short":
+        width, height = 1080, 1920
+        title, subtitle = "Die ganze Predigt", "findest du auf unserem Kanal"
+    else:
+        width, height = 1920, 1080
+        title, subtitle = "Danke fürs Zuschauen!", "Weitere Predigten findest du auf unserem Kanal"
+    img = Image.new("RGB", (width, height), bg_rgb)
+    draw = ImageDraw.Draw(img)
+    # Akzentbalken oben und unten
+    draw.rectangle((0, 0, width, 14), fill=primary_rgb)
+    draw.rectangle((0, height - 14, width, height), fill=accent_rgb)
+    title_font = load_pillow_font(84 if kind == "long" else 76, bold=True)
+    sub_font = load_pillow_font(44 if kind == "long" else 46, bold=False)
+    church_font = load_pillow_font(38, bold=True)
+    link_font = load_pillow_font(32, bold=False)
+    center_y = height // 2
+    logo_path = BASE / brand["logo_file"] if brand.get("logo_file") and (BASE / brand["logo_file"]).exists() else None
+    if logo_path:
+        logo = Image.open(str(logo_path)).convert("RGBA")
+        logo.thumbnail((360, 180))
+        img.paste(logo, ((width - logo.width) // 2, center_y - 340), logo)
+    def centered(text, y, font, fill):
+        bbox = draw.textbbox((0, 0), text, font=font)
+        draw.text(((width - (bbox[2] - bbox[0])) // 2, y), text, fill=fill, font=font)
+    centered(title, center_y - 120, title_font, fg_rgb)
+    centered(subtitle, center_y + 10, sub_font, accent_rgb)
+    if church:
+        centered(church, center_y + 150, church_font, fg_rgb)
+    links = [x for x in (brand.get("website_url"), brand.get("instagram_url")) if x]
+    if links and kind == "long":
+        centered("  ·  ".join(links), center_y + 230, link_font, (203, 213, 225))
+    img.save(str(out_path), format="JPEG", quality=92)
+    return out_path
+
+
+def _probe_fps(src):
+    m = re.search(r"Video:.*? (\d+(?:\.\d+)?) fps", _probe_stderr(src))
+    return float(m.group(1)) if m else 25.0
+
+
+def append_endcard(video_path, kind, duration, job=None, work_dir=None):
+    """Endcard an ein fertig gerendertes Video anhängen (Concat ohne Re-Encode
+    des Hauptteils). Schlägt das fehl, bleibt das Original unverändert –
+    eine fehlende Endcard darf nie den ganzen Lauf kaputt machen."""
+    if not get_settings().get("endcard_enabled", True):
+        return False
+    video_path = Path(video_path)
+    work = Path(work_dir) if work_dir else video_path.parent
+    work.mkdir(parents=True, exist_ok=True)
+    profile = get_quality_profile()
+    card_img = work / f"endcard_{kind}.jpg"
+    card_clip = work / f"endcard_{kind}.mp4"
+    merged = work / f"endcard_{kind}_merged.mp4"
+    try:
+        render_endcard_image(kind, card_img)
+        fps = _probe_fps(video_path)
+        size = probe_video_size(video_path) or ((1080, 1920) if kind == "short" else (1920, 1080))
+        vf = (f"scale={size[0]}:{size[1]}:flags=lanczos,setsar=1,format=yuv420p,"
+              "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709,"
+              f"fade=t=in:st=0:d=0.4")
+        cmd = [get_ffmpeg(), "-y", "-loop", "1", "-framerate", f"{fps}", "-t", f"{duration}",
+               "-i", str(card_img)]
+        if has_audio_stream(video_path):
+            cmd += ["-f", "lavfi", "-t", f"{duration}", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
+                    "-map", "0:v", "-map", "1:a"]
+        cmd += ["-vf", vf] + video_encode_args(profile)
+        if has_audio_stream(video_path):
+            cmd += audio_encode_args(profile)
+        cmd += ["-movflags", "+faststart", str(card_clip)]
+        subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=300)
+        list_file = work / f"endcard_{kind}_concat.txt"
+        list_file.write_text(
+            f"file '{video_path.resolve()}'\nfile '{card_clip.resolve()}'\n", encoding="utf-8")
+        subprocess.run(
+            [get_ffmpeg(), "-y", "-f", "concat", "-safe", "0", "-i", str(list_file),
+             "-c", "copy", "-movflags", "+faststart", str(merged)],
+            check=True, capture_output=True, text=True, timeout=300)
+        shutil.move(str(merged), str(video_path))
+        return True
+    except Exception:
+        return False
 
 
 def apply_long_slide_overlay(src_long, slide_img, start_sec, end_sec, job, start_pct=15, end_pct=70):

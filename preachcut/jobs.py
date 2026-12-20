@@ -1,6 +1,7 @@
 """Background job runners and progress synchronization."""
 
 import json
+import shutil
 import threading
 import traceback
 from pathlib import Path
@@ -37,8 +38,16 @@ from .rendering import (
     render_brand_short_overlay_image,
     render_long_video,
     render_short_clip,
+    write_srt_subtitles,
 )
-from .youtube import build_youtube_assist, derive_topic_from_segments, get_youtube_service
+from .shorts import pick_distinct_shorts, rank_short_candidates
+from .youtube import (
+    build_chapters,
+    build_youtube_assist,
+    chapters_description_block,
+    derive_topic_from_segments,
+    get_youtube_service,
+)
 
 JOBS = {}
 MODEL_SETUP = {"state": "idle", "pct": 0, "msg": "", "all_ready": False}
@@ -239,6 +248,9 @@ def analyze(p):
                     "source": hl.get("source", "KI-Vorschlag")
                 })
 
+        total_dur = probe(video_path) if video_path else max(
+            (float(w.get("end", 0)) for w in all_word_objs), default=60.0)
+        candidates = rank_short_candidates(candidates, all_word_objs, total_dur)
         plan["segments"], plan["short_candidates"], plan["ai_highlights"] = segments, candidates, ai_highlights
         save_session_plan(sid, plan)
         job.update(state="done", pct=100, msg=get_msg(ui_lang, "done"), refs=raw_refs, session_plan=plan)
@@ -310,13 +322,54 @@ def process(p):
         trim_start = max(0.0, float(p.get("trim_start", plan.get("trim", {}).get("start_sec", 0.0)) or 0.0))
         trim_end = min(total_dur, float(p["trim_end"])) if p.get("trim_end") is not None else total_dur
         active_dur = max(1.0, trim_end - trim_start)
+        OUT.mkdir(parents=True, exist_ok=True)
         out_main, out_short, out_thumb = OUT / "Sermon_Longversion_16x9.mp4", OUT / "Sermon_Highlight_Short_9x16.mp4", OUT / "Sermon_Thumbnail_Best_Scene.jpg"
-        render_long_video(src, out_main, trim_start, active_dur, job, ui_lang, 10, 74)
+        render_long_video(src, out_main, trim_start, active_dur, job, ui_lang, 10, 74,
+                          segments=plan.get("segments"), session_dir=d)
+        srt_path = write_srt_subtitles(d, OUT / "Sermon_Untertitel.srt", trim_start, active_dur)
         candidates = plan.get("short_candidates") or []
-        chosen_cand = next((c for c in candidates if c.get("selected")), candidates[0] if candidates else None)
-        render_short_clip(src, d, out_short, chosen_cand, total_dur, job, ui_lang, 76, 92)
+        # Beste, inhaltlich unterschiedliche Shorts rendern (Standard: 3).
+        # Der beste landet zusätzlich unter dem bisherigen Dateinamen,
+        # damit Vorschau/Upload unverändert funktionieren.
+        try:
+            short_count = max(1, min(3, int(get_settings().get("short_count", 3))))
+        except Exception:
+            short_count = 3
+        picked = pick_distinct_shorts(candidates, count=short_count)
+        rendered_shorts = []
+        if not picked:
+            render_short_clip(src, d, out_short, None, total_dur, job, ui_lang, 76, 92)
+            rendered_shorts.append({"file": out_short.name, "label": "Highlight",
+                                    "start_sec": None, "end_sec": None, "score": None,
+                                    "score_reasons": []})
+        else:
+            span = 16.0 / len(picked)
+            for idx, cand in enumerate(picked):
+                start_pct = 76 + int(span * idx)
+                end_pct = 76 + int(span * (idx + 1))
+                out_i = OUT / f"Sermon_Short_{idx + 1}_9x16.mp4"
+                job["msg"] = f"Rendere Short {idx + 1} von {len(picked)}: {cand.get('label') or 'Highlight'}"
+                render_short_clip(src, d, out_i, cand, total_dur, job, ui_lang, start_pct, end_pct)
+                if idx == 0:
+                    shutil.copy(str(out_i), str(out_short))
+                rendered_shorts.append({
+                    "file": out_i.name,
+                    "label": cand.get("label") or "Highlight",
+                    "start_sec": cand.get("start_sec"),
+                    "end_sec": cand.get("end_sec"),
+                    "duration_sec": cand.get("duration_sec"),
+                    "score": cand.get("score"),
+                    "score_reasons": cand.get("score_reasons") or [],
+                })
+        plan["rendered_shorts"] = rendered_shorts
         has_thumb = extract_best_thumbnail(src, out_thumb, job=job)
-        job.update(state="done", pct=100, msg=get_msg(ui_lang, "done"), files=[out_main.name, out_short.name], thumbnail=out_thumb.name if has_thumb else None)
+        plan["subtitles"] = srt_path.name if srt_path else None
+        save_session_plan(sid, plan)
+        files = [out_main.name, out_short.name] + [r["file"] for r in rendered_shorts] \
+            + ([srt_path.name] if srt_path else [])
+        job.update(state="done", pct=100, msg=get_msg(ui_lang, "done"), files=files,
+                   subtitles=srt_path.name if srt_path else None,
+                   thumbnail=out_thumb.name if has_thumb else None)
     except Exception as e:
         if job.get("state") != "cancelled":
             _mark_job_error(job, "Rendering (Langversion + Short)")
@@ -430,7 +483,13 @@ def run_agent_workflow_job(p):
         yt_assist = build_youtube_assist({"ui_lang": ui_lang, "title": topic, "prompt": p.get("prompt") or "", "custom_addition": p.get("custom_addition") or ""})
         plan["youtube"]["title_suggestions"] = yt_assist["title_suggestions"]
         plan["youtube"]["title"] = yt_assist["title_suggestions"][0]
-        plan["youtube"]["description"] = yt_assist["description"]
+        chapters = build_chapters(plan.get("segments"), plan["trim"]["start_sec"], ui_lang)
+        plan["chapters"] = chapters
+        description = yt_assist["description"]
+        chapter_block = chapters_description_block(chapters, ui_lang)
+        if chapter_block:
+            description = description + "\n\n" + chapter_block
+        plan["youtube"]["description"] = description
         plan["slides_check"] = {
             "slides_detected": slides_detected,
             "needs_slide_intervention": bool(src) and not slides_detected,
@@ -445,6 +504,7 @@ def run_agent_workflow_job(p):
                 {"sid": sid, "jid": p["jid"] + "_r", "ui_lang": ui_lang, "trim_start": plan["trim"]["start_sec"], "trim_end": plan["trim"]["end_sec"]},
                 45, 88
             )
+        plan = load_session_plan(sid)
         _run_subjob(
             job,
             p["jid"] + "_t",

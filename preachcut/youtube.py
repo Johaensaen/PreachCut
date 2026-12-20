@@ -55,6 +55,42 @@ def build_youtube_assist(p):
         desc_parts.append("\n".join(links))
     return {"ok": True, "title_suggestions": suggestions[:3], "description": "\n\n".join(desc_parts)}
 
+def _chapter_timestamp(seconds):
+    seconds = max(0, int(round(seconds)))
+    h, rest = divmod(seconds, 3600)
+    m, s = divmod(rest, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
+
+
+def build_chapters(segments, trim_start=0.0, ui_lang="de"):
+    """YouTube-Kapitelmarken aus den erkannten Bibelstellen bauen.
+
+    YouTube verlangt: erste Marke bei 00:00, mindestens drei Marken,
+    jede mindestens 10 Sekunden lang. Gibt eine Liste
+    [{"t": Sekunden relativ zum Schnitt, "label": str}] zurück oder [],
+    wenn zu wenige Stellen erkannt wurden.
+    """
+    chapters = [{"t": 0.0, "label": "Beginn" if ui_lang != "en" else "Start"}]
+    seen = set()
+    for seg in segments or []:
+        ref = str(seg.get("ref") or "").strip()
+        if not ref or ref.lower().startswith("tag:") or ref in seen:
+            continue
+        t = float(seg.get("t") or 0.0) - float(trim_start or 0.0)
+        if t < 10.0 or t - chapters[-1]["t"] < 10.0:
+            continue
+        seen.add(ref)
+        chapters.append({"t": round(t, 1), "label": ref})
+    return chapters if len(chapters) >= 3 else []
+
+
+def chapters_description_block(chapters, ui_lang="de"):
+    if not chapters:
+        return ""
+    heading = "Kapitel:" if ui_lang != "en" else "Chapters:"
+    lines = [heading] + [f"{_chapter_timestamp(c['t'])} {c['label']}" for c in chapters]
+    return "\n".join(lines)
+
 
 def get_youtube_service():
     from google.auth.transport.requests import Request
