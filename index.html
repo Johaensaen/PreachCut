@@ -3057,7 +3057,21 @@
             setupDropzone();
             restoreSessionState();
             try {
-                const [langs, setData] = await Promise.all([apiJson('/api/languages'), apiJson('/api/settings')]);
+                // Server kann beim Start noch hochfahren (oder der Tab ist
+                // älter als der Server): mehrmals geduldig erneut versuchen,
+                // statt sofort ein Fehler-Popup zu zeigen.
+                let langs, setData, lastErr;
+                for (let attempt = 0; attempt < 8; attempt++) {
+                    try {
+                        [langs, setData] = await Promise.all([apiJson('/api/languages'), apiJson('/api/settings')]);
+                        lastErr = null;
+                        break;
+                    } catch (err) {
+                        lastErr = err;
+                        await new Promise(r => setTimeout(r, 700 + attempt * 500));
+                    }
+                }
+                if (lastErr) throw lastErr;
                 const sel = document.getElementById('audio-language-select');
                 langs.forEach(l => {
                     const o = document.createElement('option');
@@ -3090,7 +3104,9 @@
                 updateModeUi(st.work_mode || 'agent');
                 checkModelsStatus();
             } catch (e) {
-                showCaughtError('Startdaten konnten nicht geladen werden: ', e);
+                showCaughtError('Startdaten konnten nicht geladen werden. Läuft PreachCut noch? ' +
+                    'Bitte das Terminal-Fenster prüfen (Server darf nicht geschlossen sein) und die Seite neu laden. ' +
+                    'Falls der Port gewechselt hat, die Adresse aus dem Terminal verwenden. Details: ', e);
             }
         }
         loadInitial();
