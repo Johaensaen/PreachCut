@@ -649,6 +649,15 @@ def run_agent_workflow_job(p):
         if src:
             dur = probe(src)
             plan["trim"] = compute_agent_trim(d, dur)
+        if src:
+            try:
+                from .branding import apply_video_colors_if_no_branding
+                video_colors = apply_video_colors_if_no_branding(src)
+                if video_colors:
+                    print(f"[Branding] Keine Markenfarbe hinterlegt – Farbe aus dem Video übernommen: {video_colors['primary']}", flush=True)
+                    plan["brand_colors_from_video"] = video_colors
+            except Exception as exc:
+                print(f"[Branding] Video-Farbe nicht ermittelt: {exc}", flush=True)
         brand = get_brand()
         topic = derive_topic_from_segments(plan.get("segments"), church_name=brand.get("church_name") or "Predigt", custom_tags=custom_tags)
         yt_assist = build_youtube_assist({"ui_lang": ui_lang, "title": topic, "prompt": p.get("prompt") or "", "custom_addition": p.get("custom_addition") or ""})

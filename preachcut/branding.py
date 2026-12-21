@@ -135,7 +135,7 @@ def _validate_public_url(url):
 def fetch_url(url, max_bytes=MAX_BYTES):
     _validate_public_url(url)
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=15) as response:
+    with urllib.request.urlopen(request, timeout=8) as response:
         final_url = response.geturl()
         _validate_public_url(final_url)
         data = response.read(max_bytes + 1)[:max_bytes]
@@ -467,3 +467,76 @@ def apply_branding(proposal, detected):
         shutil.copy(str(BASE / logo_rel), str(target))
         brand["logo_file"] = "brand/logo.png"
     return save_brand(brand)
+
+
+DEFAULT_PRIMARY = "#4F46E5"
+
+
+def extract_video_colors(video_path):
+    """Dominante Markenfarbe aus dem Video (z. B. grüne Versfolien).
+
+    Randbereiche zählen doppelt (Folien-Hintergrund sitzt am Rand,
+    in der Mitte ist meist die Person/Haut). Gesättigte Farben gewinnen.
+    """
+    try:
+        import cv2
+        from PIL import Image
+    except Exception:
+        return None
+    cap = cv2.VideoCapture(str(video_path))
+    if not cap.isOpened():
+        return None
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    palettes = []
+    try:
+        for i in range(14):
+            if total > 0:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, int(total * (0.05 + 0.9 * i / 13)))
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                continue
+            small = cv2.resize(frame, (160, 90))
+            rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
+            palettes.append(palette_from_image(Image.fromarray(rgb), weight=1.0))
+            border = rgb.copy()
+            border[18:-18, 32:-32] = 0  # Mitte (Person) ausblenden
+            palettes.append(palette_from_image(Image.fromarray(border), weight=2.0))
+    finally:
+        cap.release()
+    merged = merge_palettes(palettes)
+    if not merged:
+        return None
+    def score(item):
+        rgb, sc = item
+        _h, sat, val = _hsv(rgb)
+        factor = 0.15 + sat * 1.8
+        if val < 0.10 or val > 0.97:
+            factor *= 0.2
+        return sc * factor
+    merged = sorted(merged, key=score, reverse=True)
+    primary = merged[0][0]
+    distinct = [(rgb, sc) for rgb, sc in merged[1:] if _hue_distance(rgb, primary) > 0.12]
+    secondary = (max(distinct, key=score)[0] if distinct
+                 else _adjust(primary, sat_factor=0.8, val_factor=1.3))
+    return {
+        "primary": rgb_to_hex(primary),
+        "secondary": rgb_to_hex(secondary),
+        "short_bg": rgb_to_hex(_adjust(primary, sat_factor=0.55, val_factor=0.22)),
+        "short_fg": "#F8FAFC",
+    }
+
+
+def apply_video_colors_if_no_branding(video_path):
+    """Nur wenn noch kein eigenes Branding hinterlegt ist (Standardfarbe):
+    Farbe aus dem Video übernehmen und speichern. Gibt Farben oder None."""
+    brand = get_brand()
+    current = (brand.get("colors") or {}).get("primary", "")
+    if current and current.upper() != DEFAULT_PRIMARY:
+        return None
+    colors = extract_video_colors(video_path)
+    if not colors:
+        return None
+    brand.setdefault("colors", {}).update(colors)
+    brand["colors_source"] = "video"
+    save_brand(brand)
+    return colors

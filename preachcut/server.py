@@ -105,6 +105,10 @@ def _is_disconnect_error(exc):
 class QuietThreadingHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    # Große Warteschlange: Während paralleler Renders ist die CPU voll,
+    # kleine API-Anfragen (Einstellungen speichern) dürfen nicht mit
+    # "Failed to fetch" abgewiesen werden, sondern warten kurz.
+    request_queue_size = 128
 
     def handle_error(self, request, client_address):
         _, exc, _ = sys.exc_info()

@@ -1014,13 +1014,21 @@
                 }
             } catch (e) {
                 if (e.status || e.details) throw e;
+                // Kurze Verbindungsabbrüche (Server startet neu / stark ausgelastet)
+                // bei sicheren Endpunkten einmal automatisch wiederholen.
+                const retryable = ['/api/settings', '/api/branding-detect', '/api/social-settings', '/api/team', '/api/brand-links'].includes(url);
+                if (retryable && !options._retried && !timedOut) {
+                    await new Promise(r => setTimeout(r, 1500));
+                    return apiJson(url, { ...options, _retried: true });
+                }
                 const err = new Error(timedOut
                     ? `Zeitüberschreitung nach ${Math.round(timeoutMs / 1000)} s bei ${method} ${url}: Der Server hat nicht geantwortet.`
                     : `Netzwerkfehler bei ${method} ${url}: ${e.message || e}`);
                 err.details = {
                     ...baseDetails(),
                     'Fehlertyp': timedOut ? 'Timeout (keine Antwort)' : 'Verbindung fehlgeschlagen/abgebrochen',
-                    'Originalfehler': `${e.name || 'Error'}: ${e.message || e}`
+                    'Originalfehler': `${e.name || 'Error'}: ${e.message || e}`,
+                    'Hinweis': 'Läuft das PreachCut-Terminal (Start.bat) noch? Falls es geschlossen wurde oder abgestürzt ist, bitte neu starten und die Seite neu laden.'
                 };
                 throw err;
             } finally {
