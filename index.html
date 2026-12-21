@@ -1400,6 +1400,29 @@
             document.body.style.overflow = '';
         }
 
+
+        // Selbstheilung: Falls CSS beim Laden (z. B. nach Abbruch unter
+        // Last) nur teilweise ankam und das Layout zerfällt, Stylesheets
+        // einmal frisch laden statt kaputt stehen zu bleiben.
+        window.addEventListener('load', () => {
+            setTimeout(() => {
+                const probe = document.createElement('div');
+                probe.className = 'flex';
+                probe.style.cssText = 'position:absolute;visibility:hidden';
+                document.body.appendChild(probe);
+                const ok = getComputedStyle(probe).display === 'flex';
+                probe.remove();
+                if (!ok && !sessionStorage.getItem('preachcut-css-healed')) {
+                    sessionStorage.setItem('preachcut-css-healed', '1');
+                    document.querySelectorAll('link[rel="stylesheet"]').forEach(link => {
+                        const fresh = link.cloneNode();
+                        fresh.href = link.href.split('?')[0] + '?heal=' + Date.now();
+                        link.replaceWith(fresh);
+                    });
+                }
+            }, 600);
+        });
+
         applyTheme('dark');
         initViewerMode();
 

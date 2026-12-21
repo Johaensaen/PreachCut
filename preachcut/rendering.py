@@ -127,7 +127,8 @@ def video_encode_args(profile=None):
         return ["-c:v", encoder, "-usage", "transcoding", "-quality", "speed" if profile and str(profile.get("crf")) == "28" else "balanced",
                 "-rc", "cqp", "-qp_i", profile["crf"], "-qp_p", profile["crf"],
                 "-qp_b", str(int(profile["crf"]) + 2),
-                "-preanalysis", "true", "-vbaq", "true",
+                "-preanalysis", "false" if str(profile.get("crf")) == "28" else "true",
+                "-vbaq", "false" if str(profile.get("crf")) == "28" else "true",
                 "-profile:v", "high"] + color
     return [
         "-c:v", "libx264", "-preset", profile["preset"], "-crf", profile["crf"],
@@ -1199,7 +1200,7 @@ def long_follow_filter(src, session_dir, trim_start, duration, preview=False):
     cmd_file.write_text("\n".join(lines), encoding="utf-8")
     fades = video_fade_filter(duration)
     sendcmd_path = str(cmd_file).replace("\\", "/").replace(":", "\\:")
-    return (f"[0:v]scale={zoom_w}:{zoom_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+    return (f"[0:v]scale={zoom_w}:{zoom_h}:force_original_aspect_ratio=increase:flags={"fast_bilinear" if preview else "lanczos"},"
             f"crop={zoom_w}:{zoom_h},"
             f"sendcmd=f='{sendcmd_path}',crop={w}:{h}:x={(zoom_w - w) // 2}:y={int((zoom_h - h) * 0.22)},"
             "setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
