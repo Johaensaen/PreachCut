@@ -294,6 +294,7 @@
                         <input type="checkbox" id="set-short-captions" checked class="rounded bg-slate-950 border-slate-700">
                         <span>Untertitel im Short (Wort für Wort, eingebrannt)</span>
                     </label>
+                        <label class="flex items-start gap-2 text-xs text-slate-300"><input type="checkbox" id="set-short-tighten" class="mt-0.5 rounded bg-slate-950 border-slate-700"> <span>Denkpausen in Shorts straffen (lange Pausen kürzen, „ähm“ entfernen)</span></label>
                     <label class="flex items-center gap-2 text-xs text-slate-200">
                         <input type="checkbox" id="set-verse-lower-thirds" checked class="rounded bg-slate-950 border-slate-700">
                         <span>Bibelstellen als Einblendung in der Langversion</span>
@@ -3086,6 +3087,7 @@
                         audio_mastering_enabled: document.getElementById('set-audio-mastering').checked,
                         smart_trim_enabled: document.getElementById('set-smart-trim').checked,
                         short_captions_enabled: document.getElementById('set-short-captions').checked,
+                        short_tighten_enabled: document.getElementById('set-short-tighten').checked,
                         verse_lower_thirds_enabled: document.getElementById('set-verse-lower-thirds').checked,
                         short_count: parseInt(document.getElementById('set-short-count').value, 10),
                         endcard_enabled: document.getElementById('set-endcard').checked,
@@ -3195,6 +3197,7 @@
                 document.getElementById('set-audio-mastering').checked = st.audio_mastering_enabled !== false;
                 document.getElementById('set-smart-trim').checked = st.smart_trim_enabled !== false;
                 document.getElementById('set-short-captions').checked = st.short_captions_enabled !== false;
+                document.getElementById('set-short-tighten').checked = st.short_tighten_enabled !== false;
                 document.getElementById('set-verse-lower-thirds').checked = st.verse_lower_thirds_enabled !== false;
                 document.getElementById('set-short-count').value = String(st.short_count || 3);
                 document.getElementById('set-endcard').checked = st.endcard_enabled !== false;

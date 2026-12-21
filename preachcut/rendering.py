@@ -884,6 +884,81 @@ def build_vertical_filter(src, d, clip_start, clip_dur, preview=False):
     return f"crop=ih*9/16:ih:(iw-ow)/2:0,scale={w}:{h}:flags=lanczos,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
 
 
+
+def tighten_short_source(src, d, clip_start, clip_dur, job=None):
+    """Denkpausen im Short kürzen: Pausen > 0,9 s auf 0,35 s straffen,
+    isolierte Füllwörter (ähm/äh) entfernen. Gibt (Datei, Ordner mit
+    umgerechneten Wortzeiten, neue Dauer, gesparte Sekunden) oder None."""
+    if not get_settings().get("short_tighten_enabled", True):
+        return None
+    words = load_word_timestamps(d)
+    clip_end = clip_start + clip_dur
+    inside = [w for w in words if clip_start <= w["start"] < clip_end]
+    if len(inside) < 4:
+        return None
+    cuts = []  # (start, end) relativ zum Clip, die entfernt werden
+    for prev, nxt in zip(inside, inside[1:]):
+        gap_start = float(prev.get("end", prev["start"]))
+        gap = float(nxt["start"]) - gap_start
+        if gap > 0.9:
+            cuts.append((gap_start - clip_start + 0.2, float(nxt["start"]) - clip_start - 0.15))
+    for w in inside:
+        if w["word"].strip(".,!?").lower() in ("ähm", "äh", "aehm"):
+            cuts.append((float(w["start"]) - clip_start - 0.05,
+                         float(w.get("end", w["start"] + 0.3)) - clip_start + 0.05))
+    cuts = [(max(0.0, a), min(clip_dur, b)) for a, b in cuts if b - a > 0.25]
+    if not cuts:
+        return None
+    cuts.sort()
+    merged = []
+    for a, b in cuts:
+        if merged and a <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    keeps, cursor = [], 0.0
+    for a, b in merged:
+        if a > cursor + 0.1:
+            keeps.append((cursor, a))
+        cursor = max(cursor, b)
+    if clip_dur > cursor + 0.1:
+        keeps.append((cursor, clip_dur))
+    if len(keeps) < 2:
+        return None
+    saved = clip_dur - sum(b - a for a, b in keeps)
+    if saved < 0.5:
+        return None
+    out_dir = Path(d) / f"tight_{int(clip_start * 10)}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_file = out_dir / "tightened.mp4"
+    parts, labels = [], []
+    for i, (a, b) in enumerate(keeps):
+        parts.append(f"[0:v]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[v{i}];"
+                     f"[0:a]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[a{i}]")
+        labels.append(f"[v{i}][a{i}]")
+    fc = ";".join(parts) + ";" + "".join(labels) + f"concat=n={len(keeps)}:v=1:a=1[vout][aout]"
+    cmd = [get_ffmpeg(), "-y", "-ss", f"{clip_start}", "-t", f"{clip_dur}", "-i", str(src),
+           "-filter_complex", fc, "-map", "[vout]", "-map", "[aout]",
+           "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16",
+           "-c:a", "aac", "-b:a", "192k", str(out_file)]
+    try:
+        run_ffmpeg_with_logging(cmd, job, "Denkpausen werden gestrafft …", 76, 78,
+                                total_duration=clip_dur)
+    except Exception:
+        return None
+    if not out_file.exists():
+        return None
+    # Wortzeiten auf die gestraffte Zeitachse umrechnen (für Untertitel)
+    def remap(t):
+        rel = t - clip_start
+        removed = sum(max(0.0, min(rel, b) - a) for a, b in merged if rel > a)
+        return max(0.0, rel - removed)
+    new_words = [{"start": remap(w["start"]), "end": remap(float(w.get("end", w["start"]))),
+                  "word": w["word"]} for w in inside
+                 if w["word"].strip(".,!?").lower() not in ("ähm", "äh", "aehm")]
+    (out_dir / "words.json").write_text(json.dumps(new_words, ensure_ascii=False), encoding="utf-8")
+    return out_file, out_dir, clip_dur - saved, saved
+
 def render_short_clip(src, d, out_short, chosen_cand, total_dur, job, ui_lang, start_pct=76, end_pct=92, preview=False):
     ff = get_ffmpeg()
     clip_start = float(chosen_cand["start_sec"]) if chosen_cand else min(60.0, max(0.0, total_dur * 0.2))
@@ -893,6 +968,13 @@ def render_short_clip(src, d, out_short, chosen_cand, total_dur, job, ui_lang, s
         if span >= 5.0:
             requested_dur = min(60.0, span)
     clip_dur = min(requested_dur or 60.0, max(5.0, total_dur - clip_start))
+    # Denkpausen straffen, damit sich der Short nicht lang anfühlt
+    tightened = tighten_short_source(src, d, clip_start, clip_dur, job=job)
+    if tightened:
+        src, d, clip_dur, saved = tightened
+        clip_start = 0.0
+        if job is not None:
+            job["msg"] = f"Denkpausen gestrafft (−{saved:.1f} s) …"
     profile = get_quality_profile(preview=preview)
     # Shorts: kein Video-Fade (erster Frame muss sofort sitzen), nur kurze
     # Audio-Fades gegen Klicken; Lautheit wie bei der Langversion.

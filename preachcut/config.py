@@ -79,6 +79,7 @@ DEFAULT_SETTINGS = {
     "audio_mastering_enabled": True,
     "smart_trim_enabled": True,
     "short_captions_enabled": True,
+    "short_tighten_enabled": True,
     "verse_lower_thirds_enabled": True,
     "short_count": 3,
     "endcard_enabled": True,
