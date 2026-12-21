@@ -69,6 +69,10 @@ def get_quality_profile(preview=False):
 
 
 _HARDWARE_ENCODER_CACHE = None
+import threading as _threading
+# Max. 2 gleichzeitige Hardware-Encodes: 4 parallele AMF-Sessions
+# (Langversion + 3 Shorts) stürzen auf Windows mit 0xC0000005 ab.
+_HW_ENCODE_SEMAPHORE = _threading.Semaphore(2)
 
 
 def detect_hardware_encoder():
@@ -279,28 +283,61 @@ def probe(f):
     return (int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]) if m else 5)
 
 
+def _software_fallback_cmd(cmd):
+    """Hardware-Encoder-Argumente durch libx264 ersetzen (Crash-Retry)."""
+    cmd = list(cmd)
+    if "-c:v" not in cmd:
+        return cmd
+    i = cmd.index("-c:v")
+    # Encoder-spezifische Optionen bis zum nächsten allgemeinen Schalter entfernen
+    drop_with_value = {"-preset", "-cq", "-global_quality", "-q:v", "-usage",
+                       "-quality", "-rc", "-qp_i", "-qp_p", "-qp_b",
+                       "-preanalysis", "-vbaq"}
+    out = cmd[:i] + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"]
+    j = i + 2
+    while j < len(cmd):
+        if cmd[j] in drop_with_value:
+            j += 2
+            continue
+        out.append(cmd[j])
+        j += 1
+    return out
+
+
 def run_ffmpeg_with_logging(cmd, job, desc, start_pct, end_pct, total_duration=None):
     if job.get("state") == "cancelled":
         raise InterruptedError("Cancelled")
     job["msg"], job["pct"] = desc, start_pct
     import time as _time
     from .debuglog import log as _dlog
-    _t0 = _time.time()
-    _enc = ""
-    if "-c:v" in cmd:
-        _enc = cmd[cmd.index("-c:v") + 1]
-    _dlog(f"FFmpeg START {desc} | Encoder {_enc or '-'} | Ziel {Path(str(cmd[-1])).name}")
-    process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    for line in process.stdout:
-        if job.get("state") == "cancelled":
-            process.terminate()
-            raise InterruptedError("Cancelled")
-        m = re.search(r"time=(\d+):(\d+):([\d.]+)", line.strip())
-        if m and total_duration and total_duration > 0:
-            cur_sec = int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3])
-            job["pct"] = start_pct + int((end_pct - start_pct) * min(1.0, cur_sec / total_duration))
-    ret = process.wait()
-    _dlog(f"FFmpeg ENDE  {desc} | {_time.time() - _t0:.1f}s | Code {ret}")
+    _enc = cmd[cmd.index("-c:v") + 1] if "-c:v" in cmd else ""
+    is_hardware = _enc.startswith("h264_") and _enc != "h264"
+    if is_hardware:
+        _HW_ENCODE_SEMAPHORE.acquire()
+    try:
+        _t0 = _time.time()
+        _dlog(f"FFmpeg START {desc} | Encoder {_enc or '-'} | Ziel {Path(str(cmd[-1])).name}")
+        process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        for line in process.stdout:
+            if job.get("state") == "cancelled":
+                process.terminate()
+                raise InterruptedError("Cancelled")
+            m = re.search(r"time=(\d+):(\d+):([\d.]+)", line.strip())
+            if m and total_duration and total_duration > 0:
+                cur_sec = int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3])
+                job["pct"] = start_pct + int((end_pct - start_pct) * min(1.0, cur_sec / total_duration))
+        ret = process.wait()
+        _dlog(f"FFmpeg ENDE  {desc} | {_time.time() - _t0:.1f}s | Code {ret}")
+    finally:
+        if is_hardware:
+            _HW_ENCODE_SEMAPHORE.release()
+    if ret != 0 and is_hardware:
+        # 3221225477 = 0xC0000005 (Access Violation im GPU-Treiber).
+        # Statt den ganzen Lauf abzubrechen: einmal per CPU wiederholen.
+        print(f"[Render] Hardware-Encoder abgestürzt (Code {ret}) bei {desc} – Wiederholung per CPU (libx264).", flush=True)
+        _dlog(f"FFmpeg RETRY {desc} | CPU-Fallback nach Code {ret}")
+        return run_ffmpeg_with_logging(_software_fallback_cmd(cmd), job, desc,
+                                       start_pct, end_pct, total_duration=total_duration)
     if ret != 0:
         raise RuntimeError(f"{desc} failed with exit code {ret}")
     job["pct"] = end_pct
