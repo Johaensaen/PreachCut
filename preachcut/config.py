@@ -73,6 +73,7 @@ DEFAULT_SETTINGS = {
     "face_tracking_enabled": True,
     "ai_allow_model_download": True,
     "render_quality": "high",
+    "render_encoder": "auto",
     "audio_mastering_enabled": True,
     "smart_trim_enabled": True,
     "short_captions_enabled": True,

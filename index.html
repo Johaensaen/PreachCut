@@ -202,6 +202,14 @@
                             <option value="fast">Schnell (Vorschau, schwacher Rechner)</option>
                         </select>
                     </label>
+                    <label class="flex items-center justify-between gap-3 text-xs text-slate-200">
+                        <span>Encoder (Grafikkarte beschleunigt das Rendern stark)</span>
+                        <select id="set-render-encoder" class="bg-slate-950 border border-slate-700 rounded-lg p-1.5 text-xs text-slate-200">
+                            <option value="auto">Automatisch (empfohlen)</option>
+                            <option value="gpu">Grafikkarte, sonst CPU</option>
+                            <option value="cpu">Nur CPU (libx264)</option>
+                        </select>
+                    </label>
                     <label class="flex items-center gap-2 text-xs text-slate-200">
                         <input type="checkbox" id="set-audio-mastering" checked class="rounded bg-slate-950 border-slate-700">
                         <span>Audio-Mastering (Lautheit auf YouTube-Niveau, sanfte Kompression)</span>
@@ -2470,6 +2478,7 @@
                         face_tracking_enabled: document.getElementById('set-face-tracking').checked,
                         ai_allow_model_download: document.getElementById('set-allow-model-dl').checked,
                         render_quality: document.getElementById('set-render-quality').value,
+                        render_encoder: document.getElementById('set-render-encoder').value,
                         audio_mastering_enabled: document.getElementById('set-audio-mastering').checked,
                         smart_trim_enabled: document.getElementById('set-smart-trim').checked,
                         short_captions_enabled: document.getElementById('set-short-captions').checked,
@@ -2561,6 +2570,7 @@
                 document.getElementById('set-allow-model-dl').checked = st.ai_allow_model_download !== false;
                 document.getElementById('agent-checkpoints-toggle').checked = st.agent_pause_for_checkpoints !== false;
                 document.getElementById('set-render-quality').value = st.render_quality === 'fast' ? 'fast' : 'high';
+                document.getElementById('set-render-encoder').value = ['auto','gpu','cpu'].includes(st.render_encoder) ? st.render_encoder : 'auto';
                 document.getElementById('set-audio-mastering').checked = st.audio_mastering_enabled !== false;
                 document.getElementById('set-smart-trim').checked = st.smart_trim_enabled !== false;
                 document.getElementById('set-short-captions').checked = st.short_captions_enabled !== false;

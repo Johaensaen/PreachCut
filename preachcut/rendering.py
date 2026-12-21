@@ -68,13 +68,67 @@ def get_quality_profile(preview=False):
     return QUALITY_PROFILES.get(name, QUALITY_PROFILES["high"])
 
 
+_HARDWARE_ENCODER_CACHE = None
+
+
+def detect_hardware_encoder():
+    """Hardware-H.264-Encoder finden (NVENC/QSV/VideoToolbox/AMF).
+
+    Entscheidend ist ein echter Mini-Test-Encode: Viele FFmpeg-Builds listen
+    Encoder, die ohne passende Grafikkarte/Treiber sofort fehlschlagen.
+    Ergebnis wird gecacht; None bedeutet ehrlich CPU.
+    """
+    global _HARDWARE_ENCODER_CACHE
+    if _HARDWARE_ENCODER_CACHE is not None:
+        return _HARDWARE_ENCODER_CACHE or None
+    found = ""
+    for encoder in ("h264_nvenc", "h264_amf", "h264_qsv", "h264_videotoolbox"):
+        try:
+            r = subprocess.run(
+                [get_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y",
+                 "-f", "lavfi", "-i", "color=size=320x240:rate=10:duration=0.5",
+                 "-c:v", encoder, "-f", "null", "-"],
+                capture_output=True, text=True, timeout=25)
+            if r.returncode == 0:
+                found = encoder
+                break
+        except Exception:
+            continue
+    _HARDWARE_ENCODER_CACHE = found
+    if found:
+        print(f"[Render] Hardware-Encoder aktiv: {found} (schneller, CPU bleibt frei)", flush=True)
+    else:
+        print("[Render] Kein Hardware-Encoder gefunden – CPU (libx264) wird genutzt.", flush=True)
+    return found or None
+
+
 def video_encode_args(profile=None):
     profile = profile or get_quality_profile()
+    choice = str(get_settings().get("render_encoder") or "auto").lower()
+    encoder = detect_hardware_encoder() if choice in ("auto", "gpu") else None
+    color = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]
+    if encoder == "h264_nvenc":
+        # CQ entspricht ungefähr CRF; p5 = gute Qualität bei hohem Tempo
+        return ["-c:v", encoder, "-preset", "p5", "-cq", profile["crf"],
+                "-profile:v", "high"] + color
+    if encoder == "h264_qsv":
+        return ["-c:v", encoder, "-preset", "medium", "-global_quality", profile["crf"],
+                "-profile:v", "high"] + color
+    if encoder == "h264_videotoolbox":
+        quality = max(35, 100 - int(profile["crf"]) * 2)
+        return ["-c:v", encoder, "-q:v", str(quality), "-profile:v", "high"] + color
+    if encoder == "h264_amf":
+        # AMD (Windows): Transcoding-Modus + konstante Qualität (CQP),
+        # Pre-Analysis/VBAQ für bessere Qualität bei gleicher Dateigröße.
+        return ["-c:v", encoder, "-usage", "transcoding", "-quality", "balanced",
+                "-rc", "cqp", "-qp_i", profile["crf"], "-qp_p", profile["crf"],
+                "-qp_b", str(int(profile["crf"]) + 2),
+                "-preanalysis", "true", "-vbaq", "true",
+                "-profile:v", "high"] + color
     return [
         "-c:v", "libx264", "-preset", profile["preset"], "-crf", profile["crf"],
         "-profile:v", "high",
-        "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
-    ]
+    ] + color
 
 
 def audio_encode_args(profile=None):
