@@ -1,33 +1,58 @@
-# Lokale Python-Umgebung & Cache
-.venv/
-__pycache__/
-*.py[cod]
+# ============================================================
+# PreachCut – alles Gemeindespezifische und Sicherheitsspezifische
+# bleibt lokal und gehört NICHT ins GitHub-Repo.
+# ============================================================
 
-# Sensible Zugangsdaten & OAuth-Tokens
-config/secrets.local.json
+# --- Gemeinde-Branding (Logo, Vorlagen, Referenzen, Bibliothek) ---
+brand/
+
+# --- Lokale Konfiguration & Konten (Einstellungen, Social-Tokens) ---
+config/
+
+# --- Zugangsdaten, OAuth-Tokens, Schlüssel (überall) ---
+.env
+.env.*
+!.env.example
+*client_secret*.json
+*youtube_token*.json
+*secrets*.json
+*social.local.json
+*credentials*.json
+*.pem
+*.key
+*.p12
+id_rsa*
 setup/client_secret.json
 setup/youtube_token.json
 
-# Temporäre Arbeitsdaten, Modelle, Offline-Pakete & gerenderte Medien
+# --- Sicherungen (können Tokens enthalten) ---
+preachcut-sicherung*.json
+*backup*.json
+
+# --- Arbeitsdaten, Ergebnisse, Podcast, Modelle ---
 work/
 output/
 models/
 pakete/
+logs/
 *.gguf
 *.onnx
 *.mp4
 *.mov
 *.mkv
+*.avi
+*.webm
 *.wav
 *.mp3
+*.m4a
+*.srt
 
-# Betriebssystem-Dateien
+# --- Lokale Python-/Node-Umgebung & Cache ---
+.venv/
+__pycache__/
+*.py[cod]
+node_modules/
+
+# --- Betriebssystem-Dateien ---
 .DS_Store
 Thumbs.db
-
-# Lokale Standard-Konfigurationen (optional ignorieren)
-config/settings.json
-brand/brand.json
-
-# Fehler-Log (lokal, zum Debuggen)
-logs/
