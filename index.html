@@ -156,7 +156,7 @@
     </div>
 
     <!-- Onboarding: fehlende Pflege beim Start erfragen -->
-    <div id="onboarding-panel" class="hidden fixed inset-0 z-[60] bg-black/75 flex items-center justify-center p-4 sm:p-10" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+    <div id="onboarding-panel" style="z-index:9999" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 sm:p-10" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
         <div class="glass-panel rounded-2xl border border-indigo-500/30 w-full max-w-lg max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
             <div class="px-6 py-5 border-b border-slate-800">
                 <h2 id="onboarding-title" class="text-lg font-bold text-white">👋 Kurz einrichten</h2>
@@ -767,8 +767,11 @@
             } catch (e) { /* egal */ }
         }
 
-        function restartSession() {
-            if (!confirm('Wirklich neu starten? Die aktuelle Sitzung und ihre Ergebnisse werden aus der Ansicht entfernt (Dateien im output-Ordner bleiben).')) return;
+        async function restartSession() {
+            if (!confirm('Wirklich neu starten? Die aktuelle Sitzung wird abgeschlossen und aus der Ansicht entfernt. Ergebnisse bleiben im Verlauf und im output-Ordner.')) return;
+            try {
+                await apiJson('/api/restart-session', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+            } catch (e) { /* Ansicht wird trotzdem geleert */ }
             localStorage.removeItem('preachcut_sid');
             localStorage.removeItem('preachcut_last_plan');
             location.reload();

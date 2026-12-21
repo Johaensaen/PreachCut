@@ -555,6 +555,21 @@ class H(BaseHTTPRequestHandler):
             from .config import load_session_plan
             sid = re.sub(r"[^\w\-]", "_", str(p.get("sid") or ""))
             return self.send(json.dumps({"ok": True, "sid": sid, "plan": load_session_plan(sid)}, ensure_ascii=False).encode())
+        if path == "/api/restart-session":
+            # Neustart = Sitzung abschließen: keine offenen Aufgaben mehr,
+            # Ergebnisse bleiben über Verlauf/output erreichbar.
+            for job in JOBS.values():
+                if job.get("state") == "run":
+                    job["state"] = "cancelled"
+                    job["msg"] = "Durch Neustart abgeschlossen."
+            JOBS.clear()
+            try:
+                from .history import save_jobs_snapshot
+                save_jobs_snapshot(JOBS)
+            except Exception:
+                pass
+            print("[Job] Sitzung durch Neustart abgeschlossen – keine offenen Aufgaben.", flush=True)
+            return self.send(b'{"ok":true}')
         if path == "/api/team":
             from .team import add_profile, apply_profile, delete_profile, set_profile_photo, set_review_pin, team_status
             try:
