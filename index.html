@@ -1967,7 +1967,16 @@
             }
         }
 
+        let uploadInFlight = null;
         function ensureVideoUploaded(onProgress) {
+            // Sprecher-Abfrage und Agent-Start dürfen nicht parallel
+            // dieselbe Datei hochladen – zweiter Aufruf wartet auf den ersten.
+            if (uploadInFlight) return uploadInFlight.then(() => { if (onProgress) onProgress(100); });
+            uploadInFlight = ensureVideoUploadedOnce(onProgress)
+                .finally(() => { uploadInFlight = null; });
+            return uploadInFlight;
+        }
+        function ensureVideoUploadedOnce(onProgress) {
             if (!uploadedVideoFile) return Promise.reject(new Error('Bitte zuerst eine Videodatei auswählen.'));
             const key = `${uploadedVideoFile.name}:${uploadedVideoFile.size}:${uploadedVideoFile.lastModified}`;
             if (uploadedVideoKey === key) {
