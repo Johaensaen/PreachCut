@@ -87,6 +87,14 @@ from .jobs import (
 
 _DISCONNECT_ERRORS = (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, TimeoutError)
 
+try:
+    from .history import load_jobs_snapshot as _load_jobs_snapshot
+    _restored = _load_jobs_snapshot(JOBS)
+    if _restored:
+        print(f"[Jobs] {_restored} Job(s) aus letztem Lauf wiederhergestellt.", flush=True)
+except Exception:
+    pass
+
 
 def _is_disconnect_error(exc):
     return isinstance(exc, _DISCONNECT_ERRORS) or (
@@ -527,6 +535,23 @@ class H(BaseHTTPRequestHandler):
             brand = get_brand()
             brand["thumbnail_placeholder"] = ph
             return self.send(json.dumps({"ok": True, "brand": save_brand(brand)}, ensure_ascii=False).encode())
+        if path == "/api/history":
+            from .history import list_sessions
+            return self.send(json.dumps({"ok": True, "sessions": list_sessions()}, ensure_ascii=False).encode())
+        if path == "/api/history-open":
+            from .config import load_session_plan
+            sid = re.sub(r"[^\w\-]", "_", str(p.get("sid") or ""))
+            return self.send(json.dumps({"ok": True, "sid": sid, "plan": load_session_plan(sid)}, ensure_ascii=False).encode())
+        if path == "/api/backup-export":
+            from .history import export_backup
+            return self.send(json.dumps({"ok": True, "backup": export_backup(bool(p.get("include_tokens")))}, ensure_ascii=False).encode())
+        if path == "/api/backup-import":
+            from .history import import_backup
+            try:
+                import_backup(p.get("backup") or {})
+                return self.send(b'{"ok":true}')
+            except Exception as exc:
+                return self.send(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False).encode(), status=400)
         if path == "/api/social-settings":
             from .social import save_social, social_status
             if p:
@@ -633,6 +658,11 @@ class H(BaseHTTPRequestHandler):
                 if job is not None and job.get("state") != "cancelled":
                     job.update(state="error", msg=f"{type(exc).__name__}: {exc}", error_log=log_path)
             finally:
+                try:
+                    from .history import save_jobs_snapshot
+                    save_jobs_snapshot(JOBS)
+                except Exception:
+                    pass
                 job = JOBS.get(jid) or {}
                 print(
                     f"[Job] Ende: {jid} -> {job.get('state', '?')} "
@@ -640,5 +670,10 @@ class H(BaseHTTPRequestHandler):
                     flush=True,
                 )
 
+        try:
+            from .history import save_jobs_snapshot
+            save_jobs_snapshot(JOBS)
+        except Exception:
+            pass
         threading.Thread(target=_run_job, daemon=True).start()
         self.send(b'{"ok":true}')

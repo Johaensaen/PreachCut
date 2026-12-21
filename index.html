@@ -48,7 +48,8 @@
                     <i id="theme-toggle-icon" class="fa-solid fa-sun"></i>
                     <span id="theme-toggle-label">Hell</span>
                 </button>
-                <button type="button" onclick="restartSession()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl" title="Neue Sitzung starten – erst dann verschwindet die aktuelle Ansicht">↺ Neu starten</button>
+                <button type="button" onclick="openHistory()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl" title="Frühere Predigten wieder öffnen">🗂️ Verlauf</button>
+                    <button type="button" onclick="restartSession()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl" title="Neue Sitzung starten – erst dann verschwindet die aktuelle Ansicht">↺ Neu starten</button>
                     <button onclick="openSettingsDrawer()" class="px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900/80 hover:bg-slate-800 text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                     <i class="fa-solid fa-sliders text-indigo-400"></i>
                     <span>Einstellungen</span>
@@ -141,6 +142,19 @@
     </div>
 
     <!-- Einstellungen als Dialog mit Bereichen (Tabs) -->
+    <div id="history-panel" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 sm:p-10" role="dialog" aria-modal="true" onclick="if (event.target === this) closeHistory()">
+        <div class="glass-panel rounded-2xl border border-indigo-500/30 w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
+            <div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-800">
+                <div>
+                    <h2 class="text-lg font-bold text-white">🗂️ Verlauf</h2>
+                    <p class="text-[11px] text-slate-400">Frühere Predigten wieder öffnen – Ergebnisse bleiben erhalten.</p>
+                </div>
+                <button type="button" onclick="closeHistory()" class="text-slate-400 hover:text-white text-lg leading-none" aria-label="Verlauf schließen">✕</button>
+            </div>
+            <div id="history-list" class="overflow-y-auto p-4 space-y-2"></div>
+        </div>
+    </div>
+
     <div id="settings-panel" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 sm:p-10" role="dialog" aria-modal="true" aria-labelledby="settings-title" onclick="if (event.target === this) closeSettingsDialog()">
         <div class="settings-dialog glass-panel rounded-2xl border border-indigo-500/30 w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
             <div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-800">
@@ -364,6 +378,16 @@
                         <input type="checkbox" id="set-autoscroll" checked class="rounded bg-slate-950 border-slate-700">
                         <span>Automatisch zu neuen Bereichen scrollen (mit Abstand)</span>
                     </label>
+                    <div class="border-t border-slate-800 pt-3 space-y-2">
+                        <p class="text-xs font-bold text-white">💾 Sicherung</p>
+                        <p class="text-[11px] text-slate-400">Einstellungen, Branding und Konten als eine Datei sichern (z. B. für einen neuen PC) und wiederherstellen.</p>
+                        <div class="flex flex-wrap gap-2 items-center">
+                            <button type="button" onclick="exportBackup()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-lg">Sicherung herunterladen</button>
+                            <label class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-lg cursor-pointer">Sicherung wiederherstellen<input type="file" accept=".json" class="hidden" onchange="importBackup(this)"></label>
+                            <label class="flex items-center gap-1.5 text-[11px] text-slate-400"><input type="checkbox" id="backup-tokens" class="rounded bg-slate-950 border-slate-700"> Zugangstokens mit sichern (geheim halten!)</label>
+                        </div>
+                        <p id="backup-status" class="text-[11px] text-slate-500"></p>
+                    </div>
                     <p class="text-[11px] text-slate-500 leading-relaxed">Den Heimnetz-Zugriff fürs Handy findest du oben über den Button „Handy-QR“. Er ist bewusst kein normaler Schalter hier, weil er erst nach einem Neustart aktiv wird und während eines Laufs gesperrt ist.</p>
             </div>
                 </div>
@@ -1350,6 +1374,62 @@
                 box.append(img, title, desc, chips, apply, save);
                 wrap.appendChild(box);
             });
+        }
+
+        async function openHistory() {
+            document.getElementById('history-panel').classList.remove('hidden');
+            const list = document.getElementById('history-list');
+            list.innerHTML = '<p class="text-xs text-slate-400">Lade Verlauf …</p>';
+            try {
+                const data = await apiJson('/api/history', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+                if (!data.sessions.length) { list.innerHTML = '<p class="text-xs text-slate-400">Noch keine Sitzungen.</p>'; return; }
+                list.innerHTML = '';
+                data.sessions.forEach(sess => {
+                    const row = document.createElement('div');
+                    row.className = 'flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-800 bg-slate-900';
+                    const when = new Date(sess.updated_at * 1000).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+                    row.innerHTML = '<div class="min-w-0"><p class="text-xs font-bold text-white truncate"></p><p class="text-[11px] text-slate-400">' + when + ' · ' + sess.shorts + ' Short(s)' + (sess.preview ? ' · Vorschau' : '') + (sess.sid === SID ? ' · aktuelle Sitzung' : '') + '</p></div>';
+                    row.querySelector('p').textContent = sess.title;
+                    const btn = document.createElement('button');
+                    btn.className = 'px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg shrink-0';
+                    btn.textContent = 'Öffnen';
+                    btn.onclick = () => openHistorySession(sess.sid);
+                    row.appendChild(btn);
+                    list.appendChild(row);
+                });
+            } catch (e) { list.innerHTML = ''; showCaughtError('Verlauf laden fehlgeschlagen: ', e); }
+        }
+
+        function closeHistory() { document.getElementById('history-panel').classList.add('hidden'); }
+
+        async function openHistorySession(sid) {
+            const data = await apiJson('/api/history-open', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ sid }) });
+            SID = data.sid;
+            persistSessionState(data.plan);
+            closeHistory();
+            restoreSessionState();
+            scrollToSectionWithMargin(document.getElementById('agent-result-card'));
+        }
+
+        async function exportBackup() {
+            const data = await apiJson('/api/backup-export', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ include_tokens: document.getElementById('backup-tokens').checked }) });
+            const blob = new Blob([JSON.stringify(data.backup, null, 2)], { type: 'application/json' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'preachcut-sicherung.json';
+            a.click();
+            document.getElementById('backup-status').textContent = '✓ Sicherung heruntergeladen.';
+        }
+
+        async function importBackup(input) {
+            const file = input.files[0];
+            if (!file) return;
+            try {
+                const backup = JSON.parse(await file.text());
+                await apiJson('/api/backup-import', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ backup }) });
+                document.getElementById('backup-status').textContent = '✓ Sicherung wiederhergestellt – Seite wird neu geladen.';
+                setTimeout(() => location.reload(), 800);
+            } catch (e) { showCaughtError('Wiederherstellen fehlgeschlagen: ', e); }
         }
 
         async function loadSocialSettings() {
