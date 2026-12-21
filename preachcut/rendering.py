@@ -507,6 +507,9 @@ def cutout_speaker(speaker_img):
         alpha = np.where((mask == cv2.GC_FGD) | (mask == cv2.GC_PR_FGD), 255, 0).astype("uint8")
         if alpha.mean() < 12 or alpha.mean() > 245:
             return None  # unplausibel: fast alles weg oder fast nichts
+        rows = np.where(alpha > 0)[0]
+        if len(rows) and rows.mean() / max(1, h) > 0.68:
+            return None  # nur untere Bildhälfte (Beine) – kein Sprecher-Cutout
         alpha_img = Image.fromarray(alpha).resize(img.size, Image.Resampling.LANCZOS)
         alpha_img = alpha_img.filter(ImageFilter.GaussianBlur(1.2))
         out = img.convert("RGBA")
@@ -984,6 +987,10 @@ def build_vertical_filter(src, d, clip_start, clip_dur, preview=False):
             if face_model and face_model.exists():
                 centers = media_ai.track_speaker_centers(src, ff, clip_start, clip_dur, face_model, d)
                 if centers:
+                    bounds = media_ai.detect_slide_bounds(src, ff, clip_start, clip_dur)
+                    if bounds:
+                        centers = media_ai.clamp_centers_to_slide(centers, bounds)
+                        print(f"[Short] Folien-Kante bei {bounds[0]:.2f}–{bounds[1]:.2f}: Tracking stoppt davor.", flush=True)
                     return media_ai.vertical_crop_filter(centers, PREVIEW_SHORT_SIZE[0] if preview else 1080)
         except Exception:
             pass
@@ -1149,11 +1156,11 @@ def long_follow_filter(src, session_dir, trim_start, duration, preview=False):
     # Stark glätten (ruhige Kamera) + Totzone um die Mitte
     smoothed, current = [], centers[0]
     for center in centers:
-        current = current * 0.82 + center * 0.18
+        current = current * 0.62 + center * 0.38
         offset = current - 0.5
-        if abs(offset) < 0.03:
+        if abs(offset) < 0.015:
             offset = 0.0
-        smoothed.append(max(-0.08, min(0.08, offset * 0.7)))
+        smoothed.append(max(-0.15, min(0.15, offset * 0.95)))
     # Auch bei mittigem Sprecher leicht zoomen: Person wirkt näher,
     # statt viel Raum um sie herum zu zeigen.
     w, h = PREVIEW_LONG_SIZE if preview else FINAL_LONG_SIZE
@@ -1161,9 +1168,9 @@ def long_follow_filter(src, session_dir, trim_start, duration, preview=False):
     # Sprechergröße (Gesicht ca. 20 % der Bildhöhe), egal ob die
     # Aufnahme schon gezoomt war oder viel Raum zeigt. Median über
     # die ganze Predigt, geglättet mit früheren Läufen (Verlauf).
-    zoom = 1.18
+    zoom = 1.28
     if face_ratio and face_ratio > 0.02:
-        zoom = max(1.05, min(1.45, 0.20 / face_ratio))
+        zoom = max(1.18, min(1.55, 0.24 / face_ratio))
         try:
             hist_file = CONFIG_DIR / "zoom_history.json"
             history = []
@@ -1194,7 +1201,7 @@ def long_follow_filter(src, session_dir, trim_start, duration, preview=False):
     sendcmd_path = str(cmd_file).replace("\\", "/").replace(":", "\\:")
     return (f"[0:v]scale={zoom_w}:{zoom_h}:force_original_aspect_ratio=increase:flags=lanczos,"
             f"crop={zoom_w}:{zoom_h},"
-            f"sendcmd=f='{sendcmd_path}',crop={w}:{h}:x={(zoom_w - w) // 2}:y={(zoom_h - h) // 2},"
+            f"sendcmd=f='{sendcmd_path}',crop={w}:{h}:x={(zoom_w - w) // 2}:y={int((zoom_h - h) * 0.22)},"
             "setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
             + fades + "[vout]")
 
@@ -1278,10 +1285,10 @@ def render_endcard_image(kind, out_path):
     church = (brand.get("church_name") or "").strip()
     if kind == "short":
         width, height = 1080, 1920
-        title, subtitle = "Die ganze Predigt", "findest du auf unserem Kanal"
+        title, subtitle = "Die ganze Predigt", "findest du auf unserem YouTube-Kanal"
     else:
         width, height = 1920, 1080
-        title, subtitle = "Danke fürs Zuschauen!", "Weitere Predigten findest du auf unserem Kanal"
+        title, subtitle = "Danke fürs Zuschauen!", "Weitere Predigten findest du auf unserem YouTube-Kanal"
     img = Image.new("RGB", (width, height), bg_rgb)
     draw = ImageDraw.Draw(img)
     # Akzentbalken oben und unten
@@ -1305,6 +1312,9 @@ def render_endcard_image(kind, out_path):
     if church:
         centered(church, center_y + 150, church_font, fg_rgb)
     links = [x for x in (brand.get("website_url"), brand.get("instagram_url"), brand.get("youtube_url")) if x]
+    if kind == "short" and brand.get("youtube_url"):
+        centered(brand["youtube_url"].replace("https://www.", "").replace("https://", ""),
+                 center_y + 225, link_font, (203, 213, 225))
     if links and kind == "long":
         centered("  ·  ".join(links), center_y + 230, link_font, (203, 213, 225))
     img.save(str(out_path), format="JPEG", quality=92)

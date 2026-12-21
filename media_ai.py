@@ -404,6 +404,66 @@ def track_speaker_centers(source, ffmpeg, start, duration, face_model, temp_root
     return track_speaker_profile(source, ffmpeg, start, duration, face_model, temp_root, fps=fps)["centers"]
 
 
+def detect_slide_bounds(source, ffmpeg, start, duration):
+    """Helle Folienfläche im Bild finden (linke/rechte Kante als Anteil).
+
+    Versfolien sind große helle Rechtecke. Gesucht wird ein zusammen-
+    hängender heller Spaltenbereich am Bildrand. Gibt (links, rechts)
+    oder None zurück.
+    """
+    try:
+        import cv2
+        import numpy as np
+        cap = cv2.VideoCapture(str(source))
+        if not cap.isOpened():
+            return None
+        bounds = []
+        for i in range(5):
+            t = start + duration * (0.15 + 0.7 * i / 4)
+            cap.set(cv2.CAP_PROP_POS_MSEC, max(0.0, t) * 1000.0)
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                continue
+            gray = cv2.cvtColor(cv2.resize(frame, (320, 180)), cv2.COLOR_BGR2GRAY)
+            bright_cols = (gray > 195).mean(axis=0) > 0.55
+            # längster zusammenhängender heller Bereich
+            best, cur_start = None, None
+            for x, val in enumerate(list(bright_cols) + [False]):
+                if val and cur_start is None:
+                    cur_start = x
+                elif not val and cur_start is not None:
+                    if best is None or x - cur_start > best[1] - best[0]:
+                        best = (cur_start, x)
+                    cur_start = None
+            if best and (best[1] - best[0]) / 320 > 0.16:
+                bounds.append((best[0] / 320, best[1] / 320))
+        cap.release()
+        if len(bounds) < 2:
+            return None
+        left = sorted(b[0] for b in bounds)[len(bounds) // 2]
+        right = sorted(b[1] for b in bounds)[len(bounds) // 2]
+        return left, right
+    except Exception:
+        return None
+
+
+def clamp_centers_to_slide(centers, slide_bounds, crop_frac=0.32):
+    """Person nur bis zur Folien-Kante verfolgen: Der 9:16-Ausschnitt
+    darf die Folie höchstens als kleinen Randstreifen zeigen."""
+    if not centers or not slide_bounds:
+        return centers
+    left, right = slide_bounds
+    median = sorted(centers)[len(centers) // 2]
+    overlap = 0.02  # kleines Stück Folie wie ein Gegenstand vor Ort ist okay
+    if left > median:  # Folie rechts von der Person
+        max_center = left - crop_frac / 2 + overlap
+        return [min(c, max_center) for c in centers]
+    if right < median:  # Folie links
+        min_center = right + crop_frac / 2 - overlap
+        return [max(c, min_center) for c in centers]
+    return centers
+
+
 def vertical_crop_filter(centers, width):
     if not centers:
         center_expr = "iw/2"

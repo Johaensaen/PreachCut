@@ -346,7 +346,7 @@ def build_proposals(detected):
         secondary = hex_to_rgb(brand["colors"]["secondary"]) or (14, 165, 233)
 
     def scheme(p, s):
-        bg = _adjust(p, sat_factor=0.55, val_factor=0.22)
+        bg = _adjust(p, sat_factor=0.85, val_factor=0.38)
         return {"primary": rgb_to_hex(p), "secondary": rgb_to_hex(s),
                 "short_bg": rgb_to_hex(bg), "short_fg": "#F8FAFC"}
 
@@ -521,7 +521,7 @@ def extract_video_colors(video_path):
     return {
         "primary": rgb_to_hex(primary),
         "secondary": rgb_to_hex(secondary),
-        "short_bg": rgb_to_hex(_adjust(primary, sat_factor=0.55, val_factor=0.22)),
+        "short_bg": rgb_to_hex(_adjust(primary, sat_factor=0.85, val_factor=0.38)),
         "short_fg": "#F8FAFC",
     }
 

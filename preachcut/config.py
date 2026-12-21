@@ -280,7 +280,23 @@ def save_settings(incoming):
 
 
 def get_brand():
-    return deep_merge(DEFAULT_BRAND, load_json_safe(BRAND_FILE, {}))
+    brand = deep_merge(DEFAULT_BRAND, load_json_safe(BRAND_FILE, {}))
+    # Hintergrund als dunkle Abstufung der Primärfarbe (z. B. Dunkelgrün)
+    # statt fast Schwarz, damit das Branding sichtbar bleibt.
+    try:
+        import colorsys
+        colors = brand.setdefault("colors", {})
+        def _rgb(v):
+            v = str(v or "").lstrip("#")
+            return tuple(int(v[i:i+2], 16) for i in (0, 2, 4)) if len(v) == 6 else None
+        bg, primary = _rgb(colors.get("short_bg")), _rgb(colors.get("primary"))
+        if primary and (not bg or sum(bg) / 3 < 42):
+            h, sat, _v = colorsys.rgb_to_hsv(*(c / 255 for c in primary))
+            r, g, b = colorsys.hsv_to_rgb(h, max(0.55, min(0.85, sat)), 0.34)
+            colors["short_bg"] = "#{:02X}{:02X}{:02X}".format(int(r*255), int(g*255), int(b*255))
+    except Exception:
+        pass
+    return brand
 
 
 def save_brand(incoming):

@@ -2281,6 +2281,17 @@
         }
 
 
+
+        function showVideoFrame(video) {
+            if (!video) return;
+            video.preload = 'metadata';
+            video.addEventListener('loadedmetadata', () => {
+                try {
+                    if (video.paused && video.duration > 2) video.currentTime = Math.min(1.2, video.duration / 4);
+                } catch (e) { /* egal */ }
+            }, { once: true });
+        }
+
         function renderRenderedShorts(shorts) {
             const wrap = document.getElementById('rendered-shorts-wrap');
             const list = document.getElementById('rendered-shorts-list');
@@ -2296,6 +2307,7 @@
                 const video = document.createElement('video');
                 video.controls = true;
                 video.className = 'review-short-video';
+                showVideoFrame(video);
                 video.src = `/output/${sh.file}?t=${Date.now()}`;
                 const meta = document.createElement('p');
                 meta.className = 'text-[11px] text-slate-400';
@@ -2507,8 +2519,12 @@
             if (plan) currentPlanIsPreview = !!plan.preview_render;
             const suffix = currentPlanIsPreview ? '_Vorschau' : '';
             if (includeVideos) {
-                document.getElementById('agent-preview-long-video').src = `/output/Sermon_Longversion_16x9${suffix}.mp4?t=${ts}`;
-                document.getElementById('agent-preview-short-video').src = `/output/Sermon_Highlight_Short_9x16${suffix}.mp4?t=${ts}`;
+                const longVideo = document.getElementById('agent-preview-long-video');
+                const shortVideo = document.getElementById('agent-preview-short-video');
+                showVideoFrame(longVideo); showVideoFrame(shortVideo);
+                longVideo.src = `/output/Sermon_Longversion_16x9${suffix}.mp4?t=${ts}`;
+                const firstShort = plan?.rendered_shorts?.[0]?.file;
+                shortVideo.src = firstShort ? `/output/${firstShort}?t=${ts}` : `/output/Sermon_Highlight_Short_9x16${suffix}.mp4?t=${ts}`;
             }
             document.getElementById('agent-preview-thumb').src = `/output/Sermon_Thumbnail_Custom.jpg?inline=1&t=${ts}`;
             document.getElementById('preview-banner').classList.toggle('hidden', !currentPlanIsPreview);
