@@ -527,6 +527,12 @@ class H(BaseHTTPRequestHandler):
             brand = get_brand()
             brand["thumbnail_placeholder"] = ph
             return self.send(json.dumps({"ok": True, "brand": save_brand(brand)}, ensure_ascii=False).encode())
+        if path == "/api/brand-links":
+            brand = get_brand()
+            for key in ("youtube_url", "website_url", "instagram_url"):
+                if key in p:
+                    brand[key] = str(p.get(key) or "").strip()
+            return self.send(json.dumps({"ok": True, "brand": save_brand(brand)}, ensure_ascii=False).encode())
         if path == "/api/brand":
             return self.send(json.dumps({"ok": True, "brand": save_brand(p.get("brand") or p)}).encode())
         if path == "/api/network-mode":

@@ -42,6 +42,7 @@ DEFAULT_BRAND = {
     "church_name": "Meine Gemeinde",
     "website_url": "",
     "instagram_url": "",
+    "youtube_url": "",
     "logo_file": "",
     "verse_template_file": "",
     "thumbnail_template_file": "",

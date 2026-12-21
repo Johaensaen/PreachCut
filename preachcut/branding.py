@@ -325,10 +325,20 @@ def analyze_reference_file(path):
 def build_proposals(detected):
     merged = merge_palettes(detected.get("palettes") or [])
     if merged:
+        # Markenfarbe statt Hintergrund: gesättigte Farben stark bevorzugen,
+        # fast Schwarz/Weiß/Grau (Seitenhintergrund, Schrift) abwerten.
+        def brand_score(item):
+            rgb, score = item
+            _h, sat, val = _hsv(rgb)
+            factor = 0.15 + sat * 1.6
+            if val < 0.12 or val > 0.96:
+                factor *= 0.25
+            return score * factor
+        merged = sorted(merged, key=brand_score, reverse=True)
         primary = merged[0][0]
         distinct = [(rgb, score) for rgb, score in merged[1:]
                     if _hue_distance(rgb, primary) > 0.12]
-        secondary = (max(distinct, key=lambda item: item[1] * (0.5 + _hsv(item[0])[1]))[0]
+        secondary = (max(distinct, key=brand_score)[0]
                      if distinct else _adjust(primary, sat_factor=0.8, val_factor=1.25))
     else:
         brand = get_brand()
@@ -447,7 +457,7 @@ def apply_branding(proposal, detected):
               if k in ("primary", "secondary", "short_bg", "short_fg") and hex_to_rgb(v)}
     if colors:
         brand["colors"].update(colors)
-    for key in ("church_name", "website_url", "instagram_url"):
+    for key in ("church_name", "website_url", "instagram_url", "youtube_url"):
         if detected.get(key):
             brand[key] = detected[key]
     logo_rel = detected.get("logo_candidate")

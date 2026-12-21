@@ -48,7 +48,8 @@
                     <i id="theme-toggle-icon" class="fa-solid fa-sun"></i>
                     <span id="theme-toggle-label">Hell</span>
                 </button>
-                <button onclick="openSettingsDrawer()" class="px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900/80 hover:bg-slate-800 text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                <button type="button" onclick="restartSession()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl" title="Neue Sitzung starten – erst dann verschwindet die aktuelle Ansicht">↺ Neu starten</button>
+                    <button onclick="openSettingsDrawer()" class="px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900/80 hover:bg-slate-800 text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                     <i class="fa-solid fa-sliders text-indigo-400"></i>
                     <span>Einstellungen</span>
                 </button>
@@ -140,8 +141,8 @@
     </div>
 
     <!-- Einstellungen als Dialog mit Bereichen (Tabs) -->
-    <div id="settings-panel" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="settings-title" onclick="if (event.target === this) closeSettingsDialog()">
-        <div class="settings-dialog glass-panel rounded-2xl border border-indigo-500/30 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
+    <div id="settings-panel" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 sm:p-10" role="dialog" aria-modal="true" aria-labelledby="settings-title" onclick="if (event.target === this) closeSettingsDialog()">
+        <div class="settings-dialog glass-panel rounded-2xl border border-indigo-500/30 w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
             <div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-800">
                 <div>
                     <h2 id="settings-title" class="text-lg font-bold text-white">⚙️ Einstellungen</h2>
@@ -185,6 +186,14 @@
                     <p id="brand-detect-status" class="text-[11px] text-slate-400"></p>
                 </div>
                 <div id="brand-proposals" class="grid grid-cols-1 sm:grid-cols-3 gap-4"></div>
+                <div class="border-t border-slate-800 pt-3 space-y-2">
+                    <label class="block text-xs font-bold text-slate-400">▶️ YouTube-Kanal (Link)</label>
+                    <div class="flex gap-2">
+                        <input type="url" id="brand-youtube" placeholder="https://www.youtube.com/@meine-gemeinde" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
+                        <button type="button" onclick="saveYoutubeChannel()" class="px-3 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-lg">Kanal speichern</button>
+                    </div>
+                    <p id="youtube-channel-status" class="text-[11px] text-slate-500">Der Kanal-Link landet in Endcard und Videobeschreibung. Für den Upload nutzt PreachCut die YouTube-API (OAuth) – die Verbindung wird beim ersten Upload eingerichtet und danach wiederverwendet.</p>
+                </div>
             </div>
                 </div>
                 <div class="settings-tab-panel" data-panel="library">
@@ -619,7 +628,39 @@
     </main>
 
     <script>
-        let SID = "session_" + Math.random().toString(36).substring(2, 9);
+        let SID = localStorage.getItem('preachcut_sid') || ("session_" + Math.random().toString(36).substring(2, 9));
+        localStorage.setItem('preachcut_sid', SID);
+
+        function persistSessionState(plan) {
+            try {
+                localStorage.setItem('preachcut_sid', SID);
+                if (plan) localStorage.setItem('preachcut_last_plan', JSON.stringify(plan));
+            } catch (e) { /* egal */ }
+        }
+
+        function restartSession() {
+            if (!confirm('Wirklich neu starten? Die aktuelle Sitzung und ihre Ergebnisse werden aus der Ansicht entfernt (Dateien im output-Ordner bleiben).')) return;
+            localStorage.removeItem('preachcut_sid');
+            localStorage.removeItem('preachcut_last_plan');
+            location.reload();
+        }
+
+        function restoreSessionState() {
+            let plan = null;
+            try { plan = JSON.parse(localStorage.getItem('preachcut_last_plan') || 'null'); } catch (e) { /* egal */ }
+            if (!plan || !(plan.rendered_shorts || plan.youtube)) return;
+            shortCandidates = plan.short_candidates || [];
+            if (typeof renderShortCandidates === 'function') renderShortCandidates();
+            document.getElementById('yt-title-input').value = plan.youtube?.title || 'Predigt';
+            document.getElementById('yt-desc-input').value = plan.youtube?.description || '';
+            document.getElementById('agent-summary-text').textContent = 'Letzte Sitzung wiederhergestellt – nichts ging durch den Refresh verloren. Neu starten geht oben rechts.';
+            document.getElementById('srt-download-link').classList.toggle('hidden', !plan.subtitles);
+            renderRenderedShorts(plan.rendered_shorts || []);
+            renderThumbnailVariants(plan.thumbnail_variants || [], plan.thumbnail_selected);
+            renderQcReport(plan.qc_report || []);
+            refreshPreviews(true, plan);
+            document.getElementById('agent-result-card').classList.remove('hidden');
+        }
         let currentWorkMode = "agent";
         let uploadedVideoFile = null, uploadedVideoKey = null, mainInterval = null, currentMainJobId = null;
         let pollGeneration = 0;
@@ -1199,6 +1240,7 @@
                     timeoutMs: 90000
                 });
                 lastBrandingDetected = data.detected;
+                try { localStorage.setItem('preachcut_branding_proposals', JSON.stringify(data.detected)); } catch (e) { /* egal */ }
                 renderBrandingProposals(data.detected);
                 const bits = [];
                 if (data.detected.church_name) bits.push(`Name: ${data.detected.church_name}`);
@@ -1225,7 +1267,7 @@
                 const img = document.createElement('img');
                 img.src = `/output/${proposal.preview}?inline=1&t=${Date.now()}`;
                 img.alt = proposal.label;
-                img.className = 'review-thumb-img';
+                img.className = 'w-full aspect-video object-cover rounded-lg';
                 const title = document.createElement('p');
                 title.className = 'text-xs font-bold text-white';
                 title.textContent = proposal.label;
@@ -1264,6 +1306,18 @@
                 box.append(img, title, desc, chips, apply, save);
                 wrap.appendChild(box);
             });
+        }
+
+        async function saveYoutubeChannel() {
+            const url = document.getElementById('brand-youtube').value.trim();
+            const status = document.getElementById('youtube-channel-status');
+            try {
+                await apiJson('/api/brand-links', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ youtube_url: url })
+                });
+                status.textContent = url ? '✓ Kanal gespeichert – erscheint in Endcard und Beschreibung. Upload läuft über die YouTube-API (OAuth beim ersten Upload).' : 'Kanal-Link entfernt.';
+            } catch (e) { showCaughtError('Kanal speichern fehlgeschlagen: ', e); }
         }
 
         async function applyBranding(proposal, btn) {
@@ -1939,6 +1993,7 @@
         let currentPlanIsPreview = false;
 
         function refreshPreviews(includeVideos = true, plan = null) {
+            if (plan) persistSessionState(plan);
             const ts = Date.now();
             if (plan) currentPlanIsPreview = !!plan.preview_render;
             const suffix = currentPlanIsPreview ? '_Vorschau' : '';
@@ -2650,6 +2705,14 @@
                 document.getElementById('brand-verse-status').textContent = brand.verse_template_file ? `Aktiv: ${brand.verse_template_file}` : 'Keine Vorlage hinterlegt';
                 document.getElementById('brand-thumb-status').textContent = brand.thumbnail_template_file ? `Aktiv: ${brand.thumbnail_template_file}` : 'Keine Vorlage hinterlegt';
                 document.getElementById('brand-website').value = brand.website_url || '';
+                const ytField = document.getElementById('brand-youtube');
+                if (ytField) ytField.value = brand.youtube_url || '';
+                if (!lastBrandingDetected) {
+                    try {
+                        const saved = JSON.parse(localStorage.getItem('preachcut_branding_proposals') || 'null');
+                        if (saved && saved.proposals) { lastBrandingDetected = saved; renderBrandingProposals(saved); }
+                    } catch (e) { /* egal */ }
+                }
                 document.getElementById('brand-instagram').value = brand.instagram_url || '';
                 loadLibrary();
                 if ((!brand.church_name || brand.church_name === 'Meine Gemeinde') && !brand.logo_file) {
@@ -2748,6 +2811,7 @@
 
         async function loadInitial() {
             setupDropzone();
+            restoreSessionState();
             try {
                 const [langs, setData] = await Promise.all([apiJson('/api/languages'), apiJson('/api/settings')]);
                 const sel = document.getElementById('audio-language-select');

@@ -1058,7 +1058,7 @@ def render_endcard_image(kind, out_path):
     centered(subtitle, center_y + 10, sub_font, accent_rgb)
     if church:
         centered(church, center_y + 150, church_font, fg_rgb)
-    links = [x for x in (brand.get("website_url"), brand.get("instagram_url")) if x]
+    links = [x for x in (brand.get("website_url"), brand.get("instagram_url"), brand.get("youtube_url")) if x]
     if links and kind == "long":
         centered("  ·  ".join(links), center_y + 230, link_font, (203, 213, 225))
     img.save(str(out_path), format="JPEG", quality=92)

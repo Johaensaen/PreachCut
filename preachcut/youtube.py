@@ -50,7 +50,7 @@ def build_youtube_assist(p):
     desc_parts = [prompt] if prompt else [f"Predigt zum Thema {base_topic}." if ui_lang != "en" else f"Sermon about {base_topic}."]
     if custom_note:
         desc_parts.append(custom_note)
-    links = [x for x in (brand.get("website_url"), brand.get("instagram_url")) if x]
+    links = [x for x in (brand.get("website_url"), brand.get("instagram_url"), brand.get("youtube_url")) if x]
     if links:
         desc_parts.append("\n".join(links))
     return {"ok": True, "title_suggestions": suggestions[:3], "description": "\n\n".join(desc_parts)}
