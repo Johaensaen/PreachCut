@@ -312,6 +312,10 @@ class H(BaseHTTPRequestHandler):
                 "job_running": any(j.get("state") == "run" for j in list(JOBS.values()))
             }, ensure_ascii=False).encode("utf-8"))
         if path == "/api/current-job":
+            from .team import check_review_pin
+            if not check_review_pin(qs.get("pin", [""])[0]):
+                return self.send(json.dumps({"ok": False, "pin_required": True,
+                                             "error": "PIN nötig"}, ensure_ascii=False).encode(), status=401)
             # Zuschauer-Modus: der zuletzt gestartete Job (egal von welchem Gerät)
             items = list(JOBS.items())
             if not items:
@@ -551,6 +555,23 @@ class H(BaseHTTPRequestHandler):
             from .config import load_session_plan
             sid = re.sub(r"[^\w\-]", "_", str(p.get("sid") or ""))
             return self.send(json.dumps({"ok": True, "sid": sid, "plan": load_session_plan(sid)}, ensure_ascii=False).encode())
+        if path == "/api/team":
+            from .team import add_profile, apply_profile, delete_profile, set_review_pin, team_status
+            try:
+                action = p.get("action", "status")
+                if action == "add":
+                    result = add_profile(p.get("name"), p.get("dictionary"))
+                elif action == "delete":
+                    result = delete_profile(p.get("name"))
+                elif action == "apply":
+                    result = apply_profile(p.get("name"))
+                elif action == "set_pin":
+                    result = set_review_pin(p.get("pin"))
+                else:
+                    result = team_status()
+                return self.send(json.dumps({"ok": True, **result}, ensure_ascii=False).encode())
+            except Exception as e:
+                return self.send(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False).encode(), status=400)
         if path == "/api/backup-export":
             from .history import export_backup
             return self.send(json.dumps({"ok": True, "backup": export_backup(bool(p.get("include_tokens")))}, ensure_ascii=False).encode())

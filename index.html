@@ -155,6 +155,24 @@
         </div>
     </div>
 
+    <!-- Onboarding: fehlende Pflege beim Start erfragen -->
+    <div id="onboarding-panel" class="hidden fixed inset-0 z-[60] bg-black/75 flex items-center justify-center p-4 sm:p-10" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+        <div class="glass-panel rounded-2xl border border-indigo-500/30 w-full max-w-lg max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
+            <div class="px-6 py-5 border-b border-slate-800">
+                <h2 id="onboarding-title" class="text-lg font-bold text-white">👋 Kurz einrichten</h2>
+                <p class="text-xs text-slate-400 mt-1">Ein paar Angaben fehlen noch. Damit werden Titelkarte, Endcard, Einblendungen und Erkennung richtig gut. Alles ist freiwillig und später in den Einstellungen änderbar.</p>
+            </div>
+            <div id="onboarding-items" class="px-6 py-5 space-y-4 overflow-y-auto"></div>
+            <div class="px-6 py-4 border-t border-slate-800 flex flex-wrap gap-2 justify-between">
+                <button type="button" onclick="dismissOnboarding(true)" class="px-3 py-2 text-xs font-bold text-slate-400 hover:text-white">Nicht mehr fragen</button>
+                <div class="flex gap-2">
+                    <button type="button" onclick="dismissOnboarding(false)" class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl">Später</button>
+                    <button type="button" onclick="saveOnboarding()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">Speichern</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div id="settings-panel" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 sm:p-10" role="dialog" aria-modal="true" aria-labelledby="settings-title" onclick="if (event.target === this) closeSettingsDialog()">
         <div class="settings-dialog glass-panel rounded-2xl border border-indigo-500/30 w-full max-w-3xl flex flex-col overflow-hidden shadow-2xl">
             <div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-800">
@@ -384,6 +402,24 @@
                         <span>Automatisch zu neuen Bereichen scrollen (mit Abstand)</span>
                     </label>
                     <div class="border-t border-slate-800 pt-3 space-y-2">
+                        <p class="text-xs font-bold text-white">👥 Team & Sprecher</p>
+                        <p class="text-[11px] text-slate-400">Profile für wechselnde Prediger: Name (Einblendung) + eigene Wörter für die Erkennung. „Aktivieren“ setzt beides für den nächsten Lauf.</p>
+                        <div id="team-profiles" class="space-y-1.5"></div>
+                        <div class="flex flex-wrap gap-2">
+                            <input id="team-name" type="text" placeholder="Name, z. B. Maria Beispiel" class="flex-1 min-w-[160px] bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white">
+                            <input id="team-words" type="text" placeholder="Eigene Wörter, Komma-getrennt" class="flex-1 min-w-[160px] bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white">
+                            <button type="button" onclick="addTeamProfile()" class="px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg">Profil speichern</button>
+                        </div>
+                        <p class="text-xs font-bold text-white pt-2">🔐 Review-PIN</p>
+                        <p class="text-[11px] text-slate-400">Schützt den Zuschauer-/Review-Zugang am Handy: Wer den QR-Link öffnet, muss erst die PIN eingeben. Leer = kein Schutz.</p>
+                        <div class="flex flex-wrap gap-2 items-center">
+                            <input id="team-pin" type="password" inputmode="numeric" placeholder="Neue PIN (4–12 Ziffern)" class="bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white">
+                            <button type="button" onclick="setReviewPin()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-lg">PIN setzen</button>
+                            <button type="button" onclick="setReviewPin(true)" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-lg">PIN entfernen</button>
+                            <span id="team-status" class="text-[11px] text-slate-500"></span>
+                        </div>
+                    </div>
+                    <div class="bg-slate-900/60 border border-slate-800 rounded-xl p-4 space-y-2">
                         <p class="text-xs font-bold text-white">💾 Sicherung</p>
                         <p class="text-[11px] text-slate-400">Einstellungen, Branding und Konten als eine Datei sichern (z. B. für einen neuen PC) und wiederherstellen.</p>
                         <div class="flex flex-wrap gap-2 items-center">
@@ -1065,7 +1101,14 @@
 
         async function pollViewer() {
             try {
-                const data = await apiJson('/api/current-job', { timeoutMs: 5000 });
+                let data;
+                try {
+                    data = await apiJson('/api/current-job?pin=' + encodeURIComponent(localStorage.getItem('preachcut_review_pin') || ''), { timeoutMs: 5000 });
+                } catch (e) {
+                    const pin = prompt('🔐 Review-PIN eingeben:');
+                    if (pin) { localStorage.setItem('preachcut_review_pin', pin); return pollViewer(); }
+                    throw e;
+                }
                 const job = data.job;
                 const title = document.getElementById('viewer-title');
                 const msg = document.getElementById('viewer-msg');
@@ -1471,6 +1514,45 @@
             scrollToSectionWithMargin(document.getElementById('agent-result-card'));
         }
 
+        async function loadTeam() {
+            try {
+                const data = await apiJson('/api/team', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ action: 'status' }) });
+                const box = document.getElementById('team-profiles');
+                if (box) {
+                    box.innerHTML = (data.profiles || []).length ? '' : '<p class="text-[11px] text-slate-500">Noch keine Profile.</p>';
+                    (data.profiles || []).forEach(pr => {
+                        const row = document.createElement('div');
+                        row.className = 'flex items-center gap-2 text-xs text-slate-300';
+                        row.innerHTML = `<span class="font-bold text-white"></span><span class="text-slate-500 truncate flex-1"></span>`;
+                        row.children[0].textContent = pr.name;
+                        row.children[1].textContent = pr.dictionary || '';
+                        const apply = document.createElement('button');
+                        apply.className = 'px-2 py-1 bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold rounded-lg';
+                        apply.textContent = 'Aktivieren';
+                        apply.onclick = async () => { await apiJson('/api/team', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ action: 'apply', name: pr.name }) }); document.getElementById('team-status').textContent = '✓ ' + pr.name + ' ist aktiv.'; };
+                        const del = document.createElement('button');
+                        del.className = 'px-2 py-1 bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-bold rounded-lg';
+                        del.textContent = 'Löschen';
+                        del.onclick = async () => { await apiJson('/api/team', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ action: 'delete', name: pr.name }) }); loadTeam(); };
+                        row.append(apply, del);
+                        box.appendChild(row);
+                    });
+                }
+                const st = document.getElementById('team-status');
+                if (st && data.pin_set) st.textContent = '🔐 PIN ist gesetzt.';
+            } catch (e) { /* Team ist optional */ }
+        }
+        async function addTeamProfile() {
+            await apiJson('/api/team', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ action: 'add', name: document.getElementById('team-name').value, dictionary: document.getElementById('team-words').value }) });
+            document.getElementById('team-name').value = ''; document.getElementById('team-words').value = '';
+            loadTeam();
+        }
+        async function setReviewPin(remove = false) {
+            const pin = remove ? '' : document.getElementById('team-pin').value.trim();
+            await apiJson('/api/team', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ action: 'set_pin', pin }) });
+            document.getElementById('team-pin').value = '';
+            document.getElementById('team-status').textContent = remove ? 'PIN entfernt.' : '✓ PIN gesetzt.';
+        }
         async function exportBackup() {
             const data = await apiJson('/api/backup-export', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ include_tokens: document.getElementById('backup-tokens').checked }) });
             const blob = new Blob([JSON.stringify(data.backup, null, 2)], { type: 'application/json' });
@@ -1522,7 +1604,7 @@
             };
             const data = await apiJson('/api/social-settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
             document.getElementById('social-save-status').textContent = '✓ Gespeichert (Tokens nur lokal).';
-            loadSocialSettings();
+            loadSocialSettings(); loadTeam();
         }
 
         async function publishSocial(platform) {
@@ -1571,7 +1653,7 @@
         async function applyBranding(proposal, btn) {
             btn.disabled = true;
             try {
-                const data = await apiJson('/api/branding-apply', {
+                const data = await apiJson('/api/brand', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ proposal, detected: lastBrandingDetected || {} })
                 });
@@ -3123,12 +3205,98 @@
                 document.getElementById('set-intro-card').checked = st.intro_card_enabled !== false;
                 updateModeUi(st.work_mode || 'agent');
                 checkModelsStatus();
+                checkSetupOnboarding(setData);
             } catch (e) {
                 showCaughtError('Startdaten konnten nicht geladen werden. Läuft PreachCut noch? ' +
                     'Bitte das Terminal-Fenster prüfen (Server darf nicht geschlossen sein) und die Seite neu laden. ' +
                     'Falls der Port gewechselt hat, die Adresse aus dem Terminal verwenden. Details: ', e);
             }
         }
+
+        // --- Onboarding: automatisch prüfen, was noch nicht gepflegt ist ---
+        let onboardingMissing = [];
+        async function checkSetupOnboarding(setData) {
+            try {
+                if (localStorage.getItem('preachcut_onboarding_never')) return;
+                const snooze = Number(localStorage.getItem('preachcut_onboarding_snooze') || 0);
+                if (Date.now() < snooze) return;
+                if (new URLSearchParams(location.search).get('view') === '1') return;
+                const st = setData.settings || {}, brand = setData.brand || {};
+                let team = { profiles: [], pin_set: false };
+                try { team = await apiJson('/api/team', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ action: 'status' }) }); } catch (e) {}
+                const items = [];
+                if (!brand.church_name || brand.church_name === 'Meine Gemeinde')
+                    items.push({ key: 'church', label: '🏛️ Gemeindename', hint: 'Erscheint auf Titelkarte, Endcard und Thumbnail.', placeholder: 'z. B. Christus Gemeinde Fellbach' });
+                if (!brand.website_url)
+                    items.push({ key: 'website', label: '🌐 Gemeinde-Webseite', hint: 'Für Branding-Erkennung (Farben/Logo) und Links in der Beschreibung.', placeholder: 'https://…' });
+                if (!brand.youtube_url)
+                    items.push({ key: 'youtube', label: '▶️ YouTube-Kanal', hint: 'Landet in Endcard und Videobeschreibung.', placeholder: 'https://www.youtube.com/@…' });
+                if (!brand.logo_file)
+                    items.push({ key: 'logo', label: '🖼️ Gemeinde-Logo', hint: 'Kann die Branding-Erkennung aus der Webseite holen.', action: "openSettingsDrawer('branding')", actionLabel: 'Branding erkennen' });
+                if (!st.speaker_name && !(team.profiles || []).length)
+                    items.push({ key: 'speaker', label: '🎙️ Sprecher / Team', hint: 'Name für die Einblendung; Profile für wechselnde Prediger in den Einstellungen.', placeholder: 'Name des Predigers', action: "openSettingsDrawer('general')", actionLabel: 'Team-Profile' });
+                if (!st.dictionary_words)
+                    items.push({ key: 'dictionary', label: '📖 Eigenes Wörterbuch', hint: 'Namen/Orte, die Whisper richtig erkennen soll.', placeholder: 'z. B. Fellbach, Merksatz' });
+                if (!team.pin_set)
+                    items.push({ key: 'pin', label: '🔐 Review-PIN (optional)', hint: 'Schützt den Handy-Zuschauer-Zugang.', action: "openSettingsDrawer('general')", actionLabel: 'PIN setzen' });
+                if (!items.length) return;
+                onboardingMissing = items;
+                const box = document.getElementById('onboarding-items');
+                box.innerHTML = '';
+                items.forEach(item => {
+                    const wrap = document.createElement('div');
+                    wrap.innerHTML = `<label class="text-xs font-bold text-white"></label>
+                        <p class="text-[11px] text-slate-400 mb-1.5"></p>`;
+                    wrap.querySelector('label').textContent = item.label;
+                    wrap.querySelector('p').textContent = item.hint;
+                    if (item.placeholder) {
+                        const input = document.createElement('input');
+                        input.type = 'text'; input.placeholder = item.placeholder;
+                        input.dataset.onboardingKey = item.key;
+                        input.className = 'w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white';
+                        wrap.appendChild(input);
+                    }
+                    if (item.action) {
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.className = 'mt-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-bold rounded-lg';
+                        btn.textContent = item.actionLabel;
+                        btn.onclick = () => { dismissOnboarding(false); eval(item.action); };
+                        wrap.appendChild(btn);
+                    }
+                    box.appendChild(wrap);
+                });
+                document.getElementById('onboarding-panel').classList.remove('hidden');
+            } catch (e) { /* Onboarding ist optional */ }
+        }
+        function dismissOnboarding(never) {
+            document.getElementById('onboarding-panel').classList.add('hidden');
+            if (never) localStorage.setItem('preachcut_onboarding_never', '1');
+            else localStorage.setItem('preachcut_onboarding_snooze', String(Date.now() + 7 * 24 * 3600 * 1000));
+        }
+        async function saveOnboarding() {
+            const values = {};
+            document.querySelectorAll('[data-onboarding-key]').forEach(i => { values[i.dataset.onboardingKey] = i.value.trim(); });
+            try {
+                if (values.website || values.youtube) {
+                    await apiJson('/api/brand-links', { method: 'POST', headers: {'Content-Type':'application/json'},
+                        body: JSON.stringify({ website_url: values.website || undefined, youtube_url: values.youtube || undefined }) });
+                }
+                const settings = {};
+                if (values.speaker) settings.speaker_name = values.speaker;
+                if (values.dictionary) settings.dictionary_words = values.dictionary;
+                if (Object.keys(settings).length) {
+                    await apiJson('/api/settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(settings) });
+                }
+                if (values.church) {
+                    await apiJson('/api/branding-apply', { method: 'POST', headers: {'Content-Type':'application/json'},
+                        body: JSON.stringify({ church_name: values.church }) }).catch(() => {});
+                }
+            } catch (e) { /* Angaben bleiben in Einstellungen pflegbar */ }
+            document.getElementById('onboarding-panel').classList.add('hidden');
+            localStorage.setItem('preachcut_onboarding_snooze', String(Date.now() + 7 * 24 * 3600 * 1000));
+        }
+
         loadInitial();
     </script>
 </body>
