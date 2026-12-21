@@ -303,12 +303,26 @@ class H(BaseHTTPRequestHandler):
                 "restart_required": lan_enabled != (active_host == "0.0.0.0"),
                 "job_running": any(j.get("state") == "run" for j in list(JOBS.values()))
             }, ensure_ascii=False).encode("utf-8"))
+        if path == "/api/current-job":
+            # Zuschauer-Modus: der zuletzt gestartete Job (egal von welchem Gerät)
+            items = list(JOBS.items())
+            if not items:
+                return self.send(json.dumps({"ok": True, "job": None}, ensure_ascii=False).encode())
+            jid, job = items[-1]
+            snapshot = {k: job.get(k) for k in
+                        ("state", "pct", "msg", "sid", "kind", "started_at", "files",
+                         "thumbnail_variants", "session_plan")}
+            snapshot["jid"] = jid
+            return self.send(json.dumps({"ok": True, "job": snapshot},
+                                        ensure_ascii=False, default=str).encode())
         if path == "/api/qr.svg":
             port = self.server.server_address[1]
             mode = (qs.get("mode", ["auto"])[0] or "auto").lower()
             lan_enabled = bool(get_settings().get("lan_access_enabled", False))
             use_lan = (mode == "lan") or (mode == "auto" and lan_enabled)
             target_url = f"http://{get_lan_ip()}:{port}" if use_lan else f"http://127.0.0.1:{port}"
+            if (qs.get("view", [""])[0] or "") == "1":
+                target_url += "/?view=1"
             svg = qr_svg.qr_svg(target_url)
             return self.send(svg.encode("utf-8"), "image/svg+xml; charset=utf-8", extra_headers={"Cache-Control": "no-store"})
         if path == "/api/slide-diagnostics":
@@ -556,7 +570,7 @@ class H(BaseHTTPRequestHandler):
         fn, msg_key = targets[path]
         jid = p.get("jid") or (p["sid"] + "_job")
         p["jid"] = jid
-        JOBS[jid] = {"state": "run", "pct": 5, "msg": get_msg(ui_lang, msg_key, lang=p.get("language", "de").upper()), "files": [], "refs": []}
+        JOBS[jid] = {"state": "run", "pct": 5, "msg": get_msg(ui_lang, msg_key, lang=p.get("language", "de").upper()), "files": [], "refs": [], "sid": p.get("sid"), "kind": path, "started_at": time.time()}
 
         def _run_job():
             job_started = time.monotonic()

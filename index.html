@@ -56,12 +56,40 @@
         </div>
     </header>
 
+    <!-- Zuschauer-Modus (?view=1): Mentimeter-Gefühl – warten, zusehen, Vorschau bestätigen -->
+    <main id="viewer-mode" class="hidden flex-1 w-full max-w-2xl mx-auto px-4 py-6 space-y-4">
+        <section class="glass-panel rounded-2xl p-6 border border-indigo-500/30 space-y-4 text-center">
+            <div class="text-5xl" id="viewer-emoji">🤖</div>
+            <h2 id="viewer-title" class="text-xl font-bold text-white">Agent wurde noch nicht gestartet</h2>
+            <p id="viewer-msg" class="text-sm text-slate-300">Starte die Predigt am PC – hier siehst du dann live, wie weit der Agent ist.</p>
+            <div class="w-full bg-slate-800 rounded-full h-3 overflow-hidden">
+                <div id="viewer-bar" class="bg-indigo-500 h-3 rounded-full transition-all" style="width:0%"></div>
+            </div>
+            <p class="text-xs text-slate-400"><span id="viewer-pct">0 %</span> · <span id="viewer-eta"></span></p>
+            <ol id="viewer-stages" class="text-left text-sm space-y-1.5 max-w-sm mx-auto"></ol>
+        </section>
+        <section id="viewer-result" class="hidden glass-panel rounded-2xl p-5 border border-emerald-500/40 space-y-4">
+            <h3 class="font-bold text-white">✅ Vorschau ist fertig</h3>
+            <p class="text-xs text-slate-300">Schau dir die Vorschau an. Passt sie, kannst du hier direkt das finale Rendern in hoher Qualität bestätigen.</p>
+            <video id="viewer-long" controls playsinline class="w-full rounded-xl bg-black"></video>
+            <video id="viewer-short" controls playsinline class="w-48 mx-auto rounded-xl bg-black"></video>
+            <img id="viewer-thumb" alt="Thumbnail" class="w-full rounded-xl hidden">
+            <button id="viewer-confirm" onclick="viewerConfirmFinal()" class="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-sm">Passt so → Final in hoher Qualität rendern</button>
+            <p id="viewer-confirm-status" class="text-xs text-slate-400 text-center"></p>
+            <a href="/" class="block text-center text-xs text-sky-300 underline">Stattdessen volle Oberfläche öffnen (Steuern)</a>
+        </section>
+    </main>
+
     <!-- QR-Modal (Echter Offline-QR-Code als SVG + Heimnetz-Schalter) -->
     <div id="qr-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
         <div class="glass-panel rounded-2xl p-6 max-w-md w-full border border-slate-700 space-y-4">
             <div class="flex items-center justify-between">
                 <h3 class="font-bold text-white text-sm"><i class="fa-solid fa-mobile-screen-button text-sky-400 mr-2"></i>Fortschritt & Texte am Handy</h3>
                 <button onclick="closeQrModal()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-xs font-bold">
+                <button type="button" id="qr-mode-view" onclick="setQrMode('view')" class="px-3 py-2.5 rounded-xl bg-indigo-600 text-white">👀 Zuschauen<br><span class="font-normal opacity-80">Fortschritt & Vorschau am Handy</span></button>
+                <button type="button" id="qr-mode-control" onclick="setQrMode('control')" class="px-3 py-2.5 rounded-xl bg-slate-800 text-slate-200">🎛️ Steuern<br><span class="font-normal opacity-80">Volle Oberfläche am Handy</span></button>
             </div>
             <div class="mx-auto bg-white p-3 rounded-xl w-52 h-52 flex items-center justify-center">
                 <img id="qr-svg-img" alt="QR-Code für mobilen Zugriff" class="w-full h-full">
@@ -835,12 +863,123 @@
             hint.classList.toggle('hidden', !jobRunning);
         }
 
+
+        let qrMode = 'view';
+        function setQrMode(mode) {
+            qrMode = mode;
+            document.getElementById('qr-mode-view').className = 'px-3 py-2.5 rounded-xl ' + (mode === 'view' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-200');
+            document.getElementById('qr-mode-control').className = 'px-3 py-2.5 rounded-xl ' + (mode === 'control' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-200');
+            if (lastMobileInfo) renderQrInfo(lastMobileInfo);
+        }
+
+        const VIEWER_STAGES = [
+            [0, '⏰ Wecker klingelt'], [5, '📥 Video entgegennehmen'],
+            [12, '🎧 Predigt anhören & transkribieren'], [42, '🗂️ Stellen, Titel & Plan sortieren'],
+            [45, '✂️ Langversion & Short schneiden'], [88, '🖼️ Thumbnail & Review vorbereiten']
+        ];
+        let viewerSid = null, viewerDoneShown = false;
+
+        async function pollViewer() {
+            try {
+                const data = await apiJson('/api/current-job', { timeoutMs: 5000 });
+                const job = data.job;
+                const title = document.getElementById('viewer-title');
+                const msg = document.getElementById('viewer-msg');
+                const pct = job ? Math.round(job.pct || 0) : 0;
+                document.getElementById('viewer-bar').style.width = pct + '%';
+                document.getElementById('viewer-pct').textContent = pct + ' %';
+                document.getElementById('viewer-stages').innerHTML = VIEWER_STAGES.map(([from, label], i) => {
+                    const next = VIEWER_STAGES[i + 1]?.[0] ?? 101;
+                    const state = !job ? 'opacity-40' : pct >= next || job.state === 'done' ? 'text-emerald-300' : pct >= from ? 'text-white font-bold' : 'opacity-40';
+                    const mark = job && (pct >= next || job.state === 'done') ? '✓ ' : pct >= from && job ? '▶ ' : '· ';
+                    return `<li class="${state}">${mark}${label}</li>`;
+                }).join('');
+                if (!job) {
+                    title.textContent = 'Agent wurde noch nicht gestartet';
+                    msg.textContent = 'Starte die Predigt am PC – hier siehst du dann live, wie weit der Agent ist.';
+                    document.getElementById('viewer-emoji').textContent = '😴';
+                    return;
+                }
+                viewerSid = job.sid || viewerSid;
+                const elapsed = job.started_at ? (Date.now() / 1000 - job.started_at) : 0;
+                document.getElementById('viewer-eta').textContent =
+                    job.state === 'run' && pct >= 10 && elapsed > 20
+                        ? `noch ca. ${Math.max(1, Math.round(elapsed / (pct / 100) * (1 - pct / 100) / 60))} Min.`
+                        : '';
+                if (job.state === 'run') {
+                    title.textContent = 'Agent arbeitet …';
+                    msg.textContent = job.msg || '';
+                    document.getElementById('viewer-emoji').textContent = '🤖';
+                } else if (job.state === 'done') {
+                    title.textContent = 'Fertig!';
+                    msg.textContent = job.msg || 'Die Vorschau ist bereit.';
+                    document.getElementById('viewer-emoji').textContent = '🎉';
+                    if (!viewerDoneShown) { viewerDoneShown = true; showViewerResult(job); }
+                } else {
+                    title.textContent = job.state === 'cancelled' ? 'Abgebrochen' : 'Etwas ist schiefgegangen';
+                    msg.textContent = job.msg || '';
+                    document.getElementById('viewer-emoji').textContent = '😕';
+                }
+            } catch (e) { /* Verbindung wackelt: einfach weiter pollen */ }
+        }
+
+        function showViewerResult(job) {
+            const plan = job.session_plan || {};
+            const preview = plan.preview_render !== false;
+            const suffix = preview ? '_Vorschau' : '';
+            const bust = '?t=' + Date.now();
+            document.getElementById('viewer-long').src = `/output/Sermon_Longversion_16x9${suffix}.mp4${bust}`;
+            document.getElementById('viewer-short').src = `/output/Sermon_Highlight_Short_9x16${suffix}.mp4${bust}`;
+            const thumb = document.getElementById('viewer-thumb');
+            thumb.src = `/output/Sermon_Thumbnail_Custom.jpg${bust}`;
+            thumb.classList.remove('hidden');
+            document.getElementById('viewer-result').classList.remove('hidden');
+            const btn = document.getElementById('viewer-confirm');
+            if (!preview) {
+                btn.disabled = true;
+                btn.textContent = 'Finale Version ist bereits fertig ✅';
+            }
+        }
+
+        async function viewerConfirmFinal() {
+            if (!viewerSid) return;
+            const btn = document.getElementById('viewer-confirm');
+            const status = document.getElementById('viewer-confirm-status');
+            btn.disabled = true;
+            btn.textContent = 'Finale Version wird gerendert …';
+            try {
+                await apiJson('/process', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sid: viewerSid, jid: viewerSid + '_final', preview: false })
+                });
+                viewerDoneShown = false;
+                document.getElementById('viewer-result').classList.add('hidden');
+                status.textContent = 'Bestätigt – du siehst den Fortschritt oben.';
+                pollViewer();
+            } catch (e) {
+                btn.disabled = false;
+                status.textContent = 'Bestätigen fehlgeschlagen – bitte am PC prüfen.';
+            }
+        }
+
+        function initViewerMode() {
+            if (new URLSearchParams(location.search).get('view') !== '1') return false;
+            document.querySelectorAll('main:not(#viewer-mode), section').forEach(el => {
+                if (!el.closest('#viewer-mode')) el.classList.add('hidden');
+            });
+            document.getElementById('viewer-mode').classList.remove('hidden');
+            pollViewer();
+            setInterval(pollViewer, 2000);
+            return true;
+        }
+
         function renderQrInfo(info, loadError = null) {
             const useLan = !!info.lan_access_enabled;
-            const url = useLan ? info.lan_url : info.local_url;
+            const url = (useLan ? info.lan_url : info.local_url) + (qrMode === 'view' ? '/?view=1' : '');
             document.getElementById('qr-url-text').textContent = url;
             document.getElementById('qr-lan-toggle').checked = useLan;
-            document.getElementById('qr-svg-img').src = `/api/qr.svg?mode=${useLan ? 'lan' : 'local'}&t=${Date.now()}`;
+            document.getElementById('qr-svg-img').src = `/api/qr.svg?mode=${useLan ? 'lan' : 'local'}${qrMode === 'view' ? '&view=1' : ''}&t=${Date.now()}`;
             updateQrToggleState();
             const badge = document.getElementById('qr-status-badge');
             badge.classList.remove('hidden', 'bg-amber-500/15', 'border-amber-500/40', 'text-amber-200', 'bg-emerald-500/15', 'border-emerald-500/40', 'text-emerald-300', 'bg-red-500/15', 'border-red-500/40', 'text-red-200');
@@ -965,6 +1104,7 @@
         }
 
         applyTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+        initViewerMode();
 
         document.addEventListener('keydown', event => {
             if (event.key === 'Escape' && !document.getElementById('settings-panel').classList.contains('hidden')) {

@@ -518,3 +518,8 @@ html[data-theme="light"] .settings-tab-sub { color: #94a3b8; }
 @media (max-width: 720px) {
     html[data-theme="light"] .settings-nav { border-bottom-color: #e2e8f0; }
 }
+
+/* Kopfbereich auf dem Handy: nichts darf rechts herausragen */
+@media (max-width: 640px) {
+    header .max-w-7xl { flex-wrap: wrap; height: auto; padding-top: .5rem; padding-bottom: .5rem; }
+}
