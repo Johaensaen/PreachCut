@@ -324,6 +324,11 @@
                         <input type="checkbox" id="set-ai-highlights" checked class="rounded bg-slate-950 border-slate-700">
                         <span>KI-Highlight-Vorschläge (Qwen2 lokal)</span>
                     </label>
+                    <div class="space-y-1">
+                        <label class="block text-xs font-bold text-slate-400">📖 Eigenes Wörterbuch (Namen, Orte, Begriffe)</label>
+                        <textarea id="set-dictionary" rows="2" placeholder="z. B. Fellbach, Christus Gemeinde, Merksatz" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200"></textarea>
+                        <p class="text-[11px] text-slate-500">Whisper bekommt diese Wörter als Vorgabe und erkennt sie dann richtig. Korrekturen aus der Review landen automatisch hier.</p>
+                    </div>
                     <label class="flex items-center gap-2 text-xs text-slate-200">
                         <input type="checkbox" id="set-face-tracking" checked class="rounded bg-slate-950 border-slate-700">
                         <span>Sprecher-Gesichtstracking im 9:16-Short (YuNet)</span>
@@ -594,6 +599,21 @@
             </div>
 
             <div class="rounded-2xl border border-slate-800 p-4 space-y-3">
+                <p class="text-sm font-bold text-white">✍️ Transkript prüfen & korrigieren</p>
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" onclick="loadTranscript()" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl">Transkript anzeigen</button>
+                </div>
+                <textarea id="transcript-text" rows="6" class="hidden w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200" readonly></textarea>
+                <div class="flex flex-wrap gap-2 items-center">
+                    <input id="correct-from" placeholder="Falsch erkannt, z. B. Punkta" class="bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
+                    <span class="text-slate-400 text-xs">→</span>
+                    <input id="correct-to" placeholder="Richtig, z. B. Punkt" class="bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
+                    <button type="button" onclick="applyCorrection()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl">Korrigieren (Untertitel + SRT + Wörterbuch)</button>
+                </div>
+                <p id="transcript-status" class="text-[11px] text-slate-500">Korrekturen gelten für Untertitel, SRT und Beschreibung; eingebrannte Short-Untertitel entstehen beim nächsten Short-Render neu.</p>
+            </div>
+
+            <div class="rounded-2xl border border-slate-800 p-4 space-y-3">
                 <p class="text-sm font-bold text-white">🚀 Auch veröffentlichen auf</p>
                 <div class="flex flex-wrap gap-2">
                     <button type="button" onclick="publishSocial('tiktok')" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl">🎵 TikTok (Short)</button>
@@ -677,6 +697,7 @@
             <div id="agent-upload-box" class="grid grid-cols-1 md:grid-cols-3 gap-4 scroll-anchor">
                 <div class="md:col-span-2 space-y-3">
                     <input type="text" id="yt-title-input" placeholder="Titel" class="w-full text-sm font-bold text-white bg-slate-900 border border-slate-700 rounded-xl p-2.5">
+                    <div id="title-variants" class="flex flex-wrap gap-1.5 mt-1.5"></div>
                     <textarea id="yt-desc-input" rows="4" placeholder="Beschreibung" class="w-full text-xs text-slate-200 bg-slate-900 border border-slate-700 rounded-xl p-2.5"></textarea>
                 </div>
                 <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col justify-between gap-3">
@@ -1374,6 +1395,39 @@
                 box.append(img, title, desc, chips, apply, save);
                 wrap.appendChild(box);
             });
+        }
+
+        async function loadTranscript() {
+            const data = await apiJson('/api/transcript', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ sid: SID }) });
+            const area = document.getElementById('transcript-text');
+            area.value = data.text || '(kein Transkript)';
+            area.classList.remove('hidden');
+            document.getElementById('transcript-status').textContent = data.words + ' Wörter erkannt.';
+            renderTitleVariants(data.titles || []);
+        }
+
+        function renderTitleVariants(titles) {
+            const wrap = document.getElementById('title-variants');
+            if (!wrap) return;
+            wrap.innerHTML = '';
+            titles.forEach(title => {
+                const chip = document.createElement('button');
+                chip.type = 'button';
+                chip.className = 'px-2.5 py-1.5 bg-slate-800 hover:bg-indigo-600 text-white text-[11px] font-bold rounded-full';
+                chip.textContent = title;
+                chip.title = 'Diesen Titel übernehmen';
+                chip.onclick = () => { document.getElementById('yt-title-input').value = title; };
+                wrap.appendChild(chip);
+            });
+        }
+
+        async function applyCorrection() {
+            const from = document.getElementById('correct-from').value.trim();
+            const to = document.getElementById('correct-to').value.trim();
+            if (!from || !to) return;
+            const data = await apiJson('/api/transcript-correct', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ sid: SID, corrections: [{ from, to }] }) });
+            document.getElementById('transcript-status').textContent = '✓ ' + data.changed_words + ' Stelle(n) korrigiert und ins Wörterbuch übernommen.';
+            loadTranscript();
         }
 
         async function openHistory() {
@@ -2921,6 +2975,7 @@
                     body: JSON.stringify({
                         auto_scroll_enabled: autoScrollEnabled,
                         ai_highlights_enabled: document.getElementById('set-ai-highlights').checked,
+                        dictionary_words: document.getElementById('set-dictionary').value.trim(),
                         face_tracking_enabled: document.getElementById('set-face-tracking').checked,
                         long_speaker_follow_enabled: document.getElementById('set-long-follow').checked,
                         ai_allow_model_download: document.getElementById('set-allow-model-dl').checked,
@@ -3014,6 +3069,7 @@
                 autoScrollEnabled = st.auto_scroll_enabled !== false;
                 document.getElementById('set-autoscroll').checked = autoScrollEnabled;
                 document.getElementById('set-ai-highlights').checked = st.ai_highlights_enabled !== false;
+                document.getElementById('set-dictionary').value = st.dictionary_words || '';
                 document.getElementById('set-face-tracking').checked = st.face_tracking_enabled !== false;
                 document.getElementById('set-long-follow').checked = st.long_speaker_follow_enabled !== false;
                 document.getElementById('set-allow-model-dl').checked = st.ai_allow_model_download !== false;

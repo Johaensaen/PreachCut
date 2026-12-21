@@ -85,6 +85,7 @@ DEFAULT_SETTINGS = {
     "intro_card_enabled": True,
     "preview_first_enabled": True,
     "speaker_name": "",
+    "dictionary_words": "",
     "speaker_lower_third_enabled": True,
     "logo_corner_enabled": False,
     "notifications": {

@@ -535,6 +535,15 @@ class H(BaseHTTPRequestHandler):
             brand = get_brand()
             brand["thumbnail_placeholder"] = ph
             return self.send(json.dumps({"ok": True, "brand": save_brand(brand)}, ensure_ascii=False).encode())
+        if path == "/api/transcript":
+            from .textquality import get_transcript, title_variants
+            sid = str(p.get("sid") or "")
+            return self.send(json.dumps({"ok": True, **get_transcript(sid),
+                                         "titles": title_variants(sid)}, ensure_ascii=False).encode())
+        if path == "/api/transcript-correct":
+            from .textquality import apply_corrections
+            result = apply_corrections(str(p.get("sid") or ""), p.get("corrections") or [])
+            return self.send(json.dumps({"ok": True, "changed_words": result["changed_words"]}, ensure_ascii=False).encode())
         if path == "/api/history":
             from .history import list_sessions
             return self.send(json.dumps({"ok": True, "sessions": list_sessions()}, ensure_ascii=False).encode())

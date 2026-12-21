@@ -194,11 +194,13 @@ def analyze(p):
             except Exception:
                 model = WhisperModel("base", device="cpu", compute_type="int8")
             video_path = next(d.glob("video.*"))
+            from .textquality import whisper_initial_prompt
             segs, info = model.transcribe(
                 str(video_path),
                 language=lang_config.get("whisper_language", lang_code),
                 vad_filter=True,
                 word_timestamps=True,
+                initial_prompt=whisper_initial_prompt(),
             )
             words, all_word_objs = [], []
             for sg in segs:
