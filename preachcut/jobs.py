@@ -436,7 +436,7 @@ def process(p):
                 shutil.copy(str(results[0]), str(out_short))
             for idx, cand in enumerate(picked):
                 rendered_shorts.append({
-                    "file": out_i.name,
+                    "file": results[idx].name,
                     "label": cand.get("label") or "Highlight",
                     "start_sec": cand.get("start_sec"),
                     "end_sec": cand.get("end_sec"),
@@ -444,7 +444,9 @@ def process(p):
                     "score": cand.get("score"),
                     "score_reasons": cand.get("score_reasons") or [],
                 })
+        _t_shorts = time.time()
         _long_future.result()
+        print(f"[Zeit] Langversion (parallel zu Shorts) fertig nach {time.time() - _t_shorts:.1f}s Wartezeit", flush=True)
         _long_pool.shutdown(wait=False)
         # Container normalisieren, damit Browser Dauer/Vorschau korrekt zeigen
         job["msg"] = "Videos werden für die Vorschau vorbereitet …"
@@ -534,9 +536,11 @@ def _run_subjob(parent_job, sub_jid, fn, payload, start_pct, end_pct):
 
     sync_thread = threading.Thread(target=sync_progress, daemon=True)
     sync_thread.start()
+    _t0 = time.time()
     try:
         fn(payload)
     finally:
+        print(f"[Zeit] {fn.__name__}: {time.time() - _t0:.1f}s", flush=True)
         stop_sync.set()
         sync_thread.join(timeout=1.0)
 
