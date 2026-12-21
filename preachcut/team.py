@@ -4,7 +4,7 @@ import json
 import re
 import secrets
 
-from .config import CONFIG_DIR, get_settings, save_settings
+from .config import BRAND_DIR, CONFIG_DIR, get_settings, save_settings
 
 TEAM_FILE = CONFIG_DIR / "team.local.json"
 
@@ -87,3 +87,37 @@ def check_review_pin(pin):
         return True
     digest = hashlib.sha256((data.get("review_pin_salt", "") + (pin or "")).encode()).hexdigest()
     return secrets.compare_digest(digest, data["review_pin_hash"])
+
+
+def set_profile_photo(name, data_url):
+    """Backup-Bild pro Profil (brand/profiles/, lokal/ignoriert)."""
+    import base64
+    data = _load()
+    profile = next((p for p in data.get("profiles", []) if p.get("name") == name), None)
+    if not profile:
+        raise ValueError("Profil nicht gefunden.")
+    if "," not in (data_url or ""):
+        raise ValueError("Kein Bild erhalten.")
+    raw = base64.b64decode(data_url.split(",", 1)[1])
+    if len(raw) > 8 * 1024 * 1024:
+        raise ValueError("Bild zu groß (max. 8 MB).")
+    folder = BRAND_DIR / "profiles"
+    folder.mkdir(parents=True, exist_ok=True)
+    slug = re.sub(r"[^\w]+", "_", name).strip("_").lower() or "profil"
+    target = folder / f"{slug}.jpg"
+    target.write_bytes(raw)
+    profile["photo_file"] = f"brand/profiles/{slug}.jpg"
+    _save(data)
+    return team_status()
+
+
+def active_profile_photo():
+    """Backup-Bild des aktiven Sprechers (speaker_name), falls hinterlegt."""
+    from .config import BASE
+    name = get_settings().get("speaker_name") or ""
+    for profile in _load().get("profiles", []):
+        if profile.get("name") == name and profile.get("photo_file"):
+            path = BASE / profile["photo_file"]
+            if path.exists():
+                return path
+    return None

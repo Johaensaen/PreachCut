@@ -143,10 +143,21 @@ def generate_custom_thumbnail_job(p):
         best_scene = OUT / "Sermon_Thumbnail_Best_Scene.jpg"
         if p.get("force_new_scene"):
             best_scene.unlink(missing_ok=True)
+        if p.get("use_profile_photo"):
+            from .team import active_profile_photo
+            photo = active_profile_photo()
+            if photo:
+                shutil.copy(str(photo), str(best_scene))
         if not best_scene.exists():
             v_files = list(d.glob("video.*"))
             if v_files:
                 extract_best_thumbnail(v_files[0], best_scene, job=job)
+        if not best_scene.exists():
+            # Kein passender Moment im Video: Backup-Bild aus dem Profil
+            from .team import active_profile_photo
+            photo = active_profile_photo()
+            if photo:
+                shutil.copy(str(photo), str(best_scene))
         tpl_path = None
         if p.get("template_file") and (d / Path(p["template_file"]).name).exists():
             tpl_path = d / Path(p["template_file"]).name
@@ -430,7 +441,7 @@ def process(p):
                 })
         # Container normalisieren, damit Browser Dauer/Vorschau korrekt zeigen
         job["msg"] = "Videos werden für die Vorschau vorbereitet …"
-        for rendered in [out_main, out_short] + [OUT / r["file"] for r in rendered_shorts]:
+        for rendered in dict.fromkeys([out_main, out_short] + [OUT / r["file"] for r in rendered_shorts]):
             if rendered.exists():
                 normalize_mp4_container(rendered)
         plan["rendered_shorts"] = rendered_shorts
@@ -459,6 +470,45 @@ def process(p):
         if job.get("state") != "cancelled":
             _mark_job_error(job, "Rendering (Langversion + Short)")
 
+
+
+def render_more_shorts_job(p):
+    """Drei weitere Short-Varianten nach Bedarf (nächste Kandidaten)."""
+    sid, job, d, ui_lang = p["sid"], JOBS[p["jid"]], WORK / p["sid"], p.get("ui_lang", "de")
+    plan = load_session_plan(sid)
+    try:
+        src = next(d.glob("video.*"))
+        total_dur = probe(src)
+        preview = bool(plan.get("preview_render"))
+        suffix = "_Vorschau" if preview else ""
+        rendered = plan.get("rendered_shorts") or []
+        used_starts = [r.get("start_sec") for r in rendered if r.get("start_sec") is not None]
+        candidates = [c for c in (plan.get("short_candidates") or [])
+                      if all(abs(float(c.get("start_sec") or 0) - float(u)) > 5 for u in used_starts)]
+        picked = pick_distinct_shorts(candidates, count=3)
+        if not picked:
+            raise RuntimeError("Keine weiteren Short-Kandidaten gefunden.")
+        from concurrent.futures import ThreadPoolExecutor
+        base = len(rendered)
+        job["msg"] = f"Rendere {len(picked)} weitere Shorts …"
+        def _one(idx_cand):
+            idx, cand = idx_cand
+            out_i = OUT / f"Sermon_Short_{base + idx + 1}_9x16{suffix}.mp4"
+            render_short_clip(src, d, out_i, cand, total_dur, job, ui_lang, 10, 95, preview=preview)
+            normalize_mp4_container(out_i)
+            return {"file": out_i.name, "label": cand.get("label") or "Highlight",
+                    "start_sec": cand.get("start_sec"), "end_sec": cand.get("end_sec"),
+                    "duration_sec": cand.get("duration_sec"), "score": cand.get("score"),
+                    "score_reasons": cand.get("score_reasons") or []}
+        with ThreadPoolExecutor(max_workers=min(3, len(picked))) as pool:
+            new_shorts = list(pool.map(_one, enumerate(picked)))
+        plan["rendered_shorts"] = rendered + new_shorts
+        save_session_plan(sid, plan)
+        job.update(state="done", pct=100, msg="Weitere Shorts fertig.",
+                   files=[r["file"] for r in new_shorts], session_plan=plan)
+    except Exception:
+        if job.get("state") != "cancelled":
+            _mark_job_error(job, "Weitere Shorts")
 
 def _run_subjob(parent_job, sub_jid, fn, payload, start_pct, end_pct):
     sub_job = {"state": "run", "pct": 0, "msg": parent_job.get("msg", ""), "files": [], "refs": []}

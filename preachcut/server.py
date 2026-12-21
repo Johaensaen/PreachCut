@@ -80,7 +80,7 @@ from .jobs import (
     generate_custom_thumbnail_job,
     get_models_status_snapshot,
     process,
-    render_short_only_job,
+    render_more_shorts_job, render_short_only_job,
     run_agent_workflow_job,
     upload_to_youtube_job,
 )
@@ -556,7 +556,7 @@ class H(BaseHTTPRequestHandler):
             sid = re.sub(r"[^\w\-]", "_", str(p.get("sid") or ""))
             return self.send(json.dumps({"ok": True, "sid": sid, "plan": load_session_plan(sid)}, ensure_ascii=False).encode())
         if path == "/api/team":
-            from .team import add_profile, apply_profile, delete_profile, set_review_pin, team_status
+            from .team import add_profile, apply_profile, delete_profile, set_profile_photo, set_review_pin, team_status
             try:
                 action = p.get("action", "status")
                 if action == "add":
@@ -565,6 +565,8 @@ class H(BaseHTTPRequestHandler):
                     result = delete_profile(p.get("name"))
                 elif action == "apply":
                     result = apply_profile(p.get("name"))
+                elif action == "photo":
+                    result = set_profile_photo(p.get("name"), p.get("data_url"))
                 elif action == "set_pin":
                     result = set_review_pin(p.get("pin"))
                 else:
@@ -666,6 +668,7 @@ class H(BaseHTTPRequestHandler):
             "/youtube-upload": (upload_to_youtube_job, "yt_connecting"),
             "/analyze": (analyze, "loading_model"),
             "/process": (process, "starting_render"),
+            "/more-shorts": (render_more_shorts_job, "rendering_short"),
         }
         if path not in targets:
             return self.send(b'{"ok":false,"error":"Unknown endpoint"}', status=404)

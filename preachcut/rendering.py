@@ -474,7 +474,11 @@ def build_custom_thumbnail(best_scene, out_custom, thumb_title, tpl_path=None):
     draw.rounded_rectangle(speaker_box, radius=24, fill=(30, 41, 59), outline=primary_rgb, width=3)
     if best_scene and best_scene.exists():
         sp_img = ImageOps.fit(Image.open(str(best_scene)).convert("RGB"), (560, 580), method=Image.Resampling.LANCZOS)
-        canvas.paste(sp_img, (54, 70))
+        cut = cutout_speaker(sp_img)
+        if cut is not None:
+            canvas.paste(cut, (54, 70), cut)
+        else:
+            canvas.paste(sp_img, (54, 70))
     template_note = ""
     if tpl_path and tpl_path.exists():
         if tpl_path.suffix.lower() in (".png", ".jpg", ".jpeg"):
@@ -807,7 +811,11 @@ def build_thumbnail_variants(best_scene, out_dir, thumb_title, ref="", tpl_path=
         sp = ImageEnhance.Contrast(sp).enhance(1.08)
         sp = ImageEnhance.Color(sp).enhance(1.1)
         sp = ImageEnhance.Sharpness(sp).enhance(1.3)
-        canvas.paste(sp, (580, 0))
+        cut = cutout_speaker(sp)
+        if cut is not None:
+            canvas.paste(cut, (580, 0), cut)
+        else:
+            canvas.paste(sp, (580, 0))
         # Abdunklung zum Text hin
         shade = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
         sd = ImageDraw.Draw(shade)
@@ -849,10 +857,14 @@ def build_thumbnail_variants(best_scene, out_dir, thumb_title, ref="", tpl_path=
     if speaker_scene:
         sp = ImageOps.fit(Image.open(str(speaker_scene)).convert("RGB"), (300, 300),
                           method=Image.Resampling.LANCZOS)
-        mask = Image.new("L", (300, 300), 0)
-        ImageDraw.Draw(mask).rounded_rectangle((0, 0, 300, 300), radius=36, fill=255)
-        canvas.paste(sp, (900, 330), mask)
-        draw.rounded_rectangle((900, 330, 1200, 630), radius=36, outline=accent_rgb, width=5)
+        cut = cutout_speaker(sp)
+        if cut is not None:
+            canvas.paste(cut, (900, 330), cut)
+        else:
+            mask = Image.new("L", (300, 300), 0)
+            ImageDraw.Draw(mask).rounded_rectangle((0, 0, 300, 300), radius=36, fill=255)
+            canvas.paste(sp, (900, 330), mask)
+            draw.rounded_rectangle((900, 330, 1200, 630), radius=36, outline=accent_rgb, width=5)
     if church:
         draw.text((94, 620), church.upper()[:26], fill=(203, 213, 225),
                   font=load_pillow_font(28, bold=True))
@@ -988,7 +1000,7 @@ def render_short_clip(src, d, out_short, chosen_cand, total_dur, job, ui_lang, s
     if chosen_cand and chosen_cand.get("use_brand_overlay"):
         # Vers nur als kleines Fenster über dem Sprecher und nur kurz am
         # Anfang – danach gehört der Short dem Sprecher, nicht der Folie.
-        overlay_img = d / "short_verse_card.png"
+        overlay_img = d / f"short_verse_card_{int(clip_start * 10)}.png"
         render_short_verse_card(chosen_cand.get("label", ""), chosen_cand.get("text", ""), overlay_img)
         sw, sh = PREVIEW_SHORT_SIZE if preview else FINAL_SHORT_SIZE
         verse_secs = max(3.0, min(6.0, clip_dur / 3.0))
@@ -1257,7 +1269,7 @@ def _attach_card(video_path, card_img, duration, work, position="end", fade="in"
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     profile = get_quality_profile()
-    stem = Path(card_img).stem
+    stem = Path(card_img).stem + "_" + Path(video_path).stem
     card_clip = work / f"{stem}_clip.mp4"
     merged = work / f"{stem}_merged.mp4"
     fps = _probe_fps(video_path)
@@ -1329,7 +1341,7 @@ def append_endcard(video_path, kind, duration, job=None, work_dir=None):
         return False
     work = Path(work_dir) if work_dir else Path(video_path).parent
     try:
-        card_img = work / f"endcard_{kind}.jpg"
+        card_img = work / f"endcard_{kind}_{Path(video_path).stem}.jpg"
         work.mkdir(parents=True, exist_ok=True)
         from .library import active_element_path
         saved = active_element_path(f"endcard_{kind}")

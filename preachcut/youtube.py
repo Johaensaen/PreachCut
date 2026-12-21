@@ -20,6 +20,10 @@ def derive_topic_from_segments(segments, fallback_prompt="", church_name="Predig
         if txt:
             snippets.append(txt)
     if refs:
+        # "Lukas" + "Lukas 2, 1" nicht doppelt: reine Buchnamen weg,
+        # wenn eine genauere Stelle desselben Buchs vorhanden ist.
+        refs = [r for r in refs if not any(
+            other != r and other.lower().startswith(r.lower() + " ") for other in refs)]
         return f"{', '.join(refs[:2])} – Predigt"
     if snippets:
         words = [

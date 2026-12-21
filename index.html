@@ -682,6 +682,8 @@
             <div id="rendered-shorts-wrap" class="space-y-2 hidden">
                 <h3 class="review-section-title">📱 Fertige Shorts <span>beste zuerst · nebeneinander vergleichen</span></h3>
                 <div id="rendered-shorts-list" class="review-shorts-grid"></div>
+                <button type="button" id="more-shorts-btn" onclick="renderMoreShorts()" class="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">➕ 3 weitere Short-Varianten erstellen</button>
+                <p id="more-shorts-status" class="text-[11px] text-slate-500"></p>
             </div>
 
             <div id="thumbnail-variants-wrap" class="space-y-2 hidden">
@@ -698,6 +700,7 @@
                     <input type="file" id="review-thumb-template" accept=".png,.jpg,.jpeg,.webp" class="text-xs bg-slate-950 border border-slate-700 rounded-lg p-2" onchange="onReviewTemplateChosen(this)">
                     <button type="button" onclick="regenerateThumbnails(false)" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">Thumbnails neu erstellen</button>
                     <button type="button" onclick="regenerateThumbnails(true)" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl">Neuen Sprecher-Ausschnitt suchen</button>
+                    <button type="button" onclick="useProfilePhoto()" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl">🖼️ Profil-Backup-Bild verwenden</button>
                     <p id="thumb-regen-status" class="text-[11px] text-slate-400"></p>
                 </div>
                 <div id="placeholder-editor" class="hidden space-y-2">
@@ -1531,6 +1534,24 @@
                         apply.className = 'px-2 py-1 bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold rounded-lg';
                         apply.textContent = 'Aktivieren';
                         apply.onclick = async () => { await apiJson('/api/team', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ action: 'apply', name: pr.name }) }); document.getElementById('team-status').textContent = '✓ ' + pr.name + ' ist aktiv.'; };
+                        const photo = document.createElement('label');
+                        photo.className = 'px-2 py-1 bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-bold rounded-lg cursor-pointer';
+                        photo.textContent = pr.photo_file ? '🖼️ Backup-Bild ✓' : '🖼️ Backup-Bild';
+                        const fileInput = document.createElement('input');
+                        fileInput.type = 'file'; fileInput.accept = 'image/*'; fileInput.className = 'hidden';
+                        fileInput.onchange = () => {
+                            const file = fileInput.files[0];
+                            if (!file) return;
+                            const reader = new FileReader();
+                            reader.onload = async () => {
+                                await apiJson('/api/team', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ action: 'photo', name: pr.name, data_url: reader.result }) });
+                                document.getElementById('team-status').textContent = '✓ Backup-Bild für ' + pr.name + ' gespeichert.';
+                                loadTeam();
+                            };
+                            reader.readAsDataURL(file);
+                        };
+                        photo.appendChild(fileInput);
+                        row.appendChild(photo);
                         const del = document.createElement('button');
                         del.className = 'px-2 py-1 bg-slate-800 hover:bg-slate-700 text-white text-[11px] font-bold rounded-lg';
                         del.textContent = 'Löschen';
@@ -2340,6 +2361,47 @@
             uploadBtn.classList.toggle('opacity-40', currentPlanIsPreview);
             uploadBtn.classList.toggle('cursor-not-allowed', currentPlanIsPreview);
             uploadBtn.title = currentPlanIsPreview ? 'Erst final rendern – die Vorschau ist nicht für den Upload gedacht.' : '';
+        }
+
+
+
+        async function useProfilePhoto() {
+            const jid = SID + '_thumb_photo_' + Date.now();
+            await apiJson('/thumbnail-generate', { method: 'POST', headers: {'Content-Type':'application/json'},
+                body: JSON.stringify({ sid: SID, jid, use_profile_photo: true,
+                    thumb_title: document.getElementById('yt-title-input')?.value || 'Predigt' }) });
+            pollJob(jid, data => {
+                if (data.thumbnail_variants) renderThumbnailVariants(data.thumbnail_variants);
+                refreshPreviews(false);
+            });
+        }
+
+        async function renderMoreShorts() {
+            const btn = document.getElementById('more-shorts-btn');
+            const status = document.getElementById('more-shorts-status');
+            btn.disabled = true;
+            btn.textContent = 'Weitere Shorts werden erstellt …';
+            try {
+                await ensureVideoUploaded();
+                const jid = SID + '_more_' + Date.now();
+                await apiJson('/more-shorts', { method: 'POST', headers: {'Content-Type':'application/json'},
+                    body: JSON.stringify({ sid: SID, jid }) });
+                await new Promise((resolve, reject) => {
+                    pollJob(jid, data => {
+                        if (data.session_plan) {
+                            renderRenderedShorts(data.session_plan.rendered_shorts || []);
+                            persistSessionState(data.session_plan);
+                        }
+                        resolve(data);
+                    });
+                });
+                status.textContent = '✓ Weitere Varianten sind da – vergleiche sie mit den bisherigen.';
+            } catch (e) {
+                status.textContent = 'Konnte keine weiteren Shorts erstellen: ' + (e.message || e);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '➕ 3 weitere Short-Varianten erstellen';
+            }
         }
 
         async function renderFinal() {
