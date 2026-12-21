@@ -553,3 +553,31 @@ html[data-theme="light"] .settings-tab-sub { color: #94a3b8; }
 /* Langversion-Vorschau nicht höher als nötig */
 #agent-preview-long-video { max-height: 380px; width: 100%; object-fit: contain; background: #000; }
 #agent-preview-short-video { max-height: 380px; width: auto; max-width: 100%; margin-inline: auto; display: block; background: #000; }
+
+/* Light-Fix 2: restliche dunkle Flächen/Chips im Hell-Modus */
+html[data-theme="light"] .bg-slate-950\/60,
+html[data-theme="light"] .bg-slate-950\/40 { background-color: #f8fafc !important; }
+html[data-theme="light"] .bg-slate-900\/60,
+html[data-theme="light"] .bg-slate-900\/30 { background-color: #f1f5f9 !important; }
+html[data-theme="light"] .bg-indigo-500\/20,
+html[data-theme="light"] .bg-indigo-600\/20 { background-color: rgba(99,102,241,.16) !important; }
+html[data-theme="light"] .bg-indigo-500\/5 { background-color: rgba(99,102,241,.06) !important; }
+html[data-theme="light"] .bg-emerald-500\/10,
+html[data-theme="light"] .bg-emerald-500\/15,
+html[data-theme="light"] .bg-emerald-500\/20 { background-color: rgba(16,185,129,.14) !important; }
+html[data-theme="light"] .bg-amber-500\/10,
+html[data-theme="light"] .bg-amber-500\/15 { background-color: rgba(245,158,11,.16) !important; }
+html[data-theme="light"] .bg-red-500\/15 { background-color: rgba(239,68,68,.12) !important; }
+html[data-theme="light"] .bg-red-900\/60 { background-color: rgba(254,226,226,.9) !important; }
+html[data-theme="light"] .bg-sky-500\/10 { background-color: rgba(14,165,233,.12) !important; }
+html[data-theme="light"] button:disabled { opacity: .55; }
+html[data-theme="light"] .video-dropzone { background-color: #f8fafc !important; border-color: #cbd5e1 !important; }
+html[data-theme="light"] .video-preview-frame { background: #eef2ff; }
+
+/* Icons im Hell-Modus sichtbar halten; Logo-Kreuz bleibt weiß auf Verlauf */
+html[data-theme="light"] .bg-gradient-to-tr .text-white,
+html[data-theme="light"] .bg-indigo-600 .fa-solid,
+html[data-theme="light"] .bg-emerald-600 .fa-solid,
+html[data-theme="light"] .bg-purple-600 .fa-solid,
+html[data-theme="light"] .bg-red-600 .fa-solid { color: #fff !important; }
+html[data-theme="light"] .text-amber-300 { color: #b45309 !important; }
