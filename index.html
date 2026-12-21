@@ -66,6 +66,8 @@
                 <div id="viewer-bar" class="bg-indigo-500 h-3 rounded-full transition-all" style="width:0%"></div>
             </div>
             <p class="text-xs text-slate-400"><span id="viewer-pct">0 %</span> · <span id="viewer-eta"></span></p>
+            <button id="viewer-notify-btn" onclick="enableViewerNotifications()" class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl">🔔 Benachrichtigen, wenn fertig / Aktion nötig</button>
+            <p id="viewer-notify-status" class="text-[11px] text-slate-500"></p>
             <ol id="viewer-stages" class="text-left text-sm space-y-1.5 max-w-sm mx-auto"></ol>
         </section>
         <section id="viewer-result" class="hidden glass-panel rounded-2xl p-5 border border-emerald-500/40 space-y-4">
@@ -879,6 +881,48 @@
         ];
         let viewerSid = null, viewerDoneShown = false;
 
+
+        let viewerNotifyEnabled = false, viewerLastState = null;
+
+        async function enableViewerNotifications() {
+            const status = document.getElementById('viewer-notify-status');
+            const btn = document.getElementById('viewer-notify-btn');
+            // Browser-Benachrichtigungen brauchen einen sicheren Kontext
+            // (HTTPS oder localhost). Über die Heimnetz-IP (http://192.168…)
+            // blockiert Chrome sie – dann hilft Vibration + Titel-Blinken,
+            // solange der Tab offen bleibt.
+            if (!window.isSecureContext || !('Notification' in window)) {
+                viewerNotifyEnabled = true;
+                btn.textContent = '🔔 Aktiv (Vibration, solange Tab offen ist)';
+                status.textContent = 'Echte Browser-Benachrichtigungen blockiert Chrome über die Heimnetz-Adresse (kein HTTPS). Solange dieser Tab offen bleibt, vibriert das Handy und der Titel blinkt, wenn du gebraucht wirst. Bildschirm darf aus sein, Tab aber nicht schließen.';
+                return;
+            }
+            const permission = await Notification.requestPermission();
+            viewerNotifyEnabled = permission === 'granted';
+            btn.textContent = viewerNotifyEnabled ? '🔔 Benachrichtigungen aktiv' : '🔔 Benachrichtigungen erlauben';
+            status.textContent = viewerNotifyEnabled
+                ? 'Du wirst benachrichtigt, wenn die Vorschau fertig ist, deine Bestätigung gebraucht wird oder etwas schiefgeht.'
+                : 'Benachrichtigungen wurden nicht erlaubt – Vibration bleibt als Rückfall aktiv.';
+            viewerNotifyEnabled = true; // Vibration/Titel immer als Rückfall
+        }
+
+        function notifyViewer(title, body) {
+            if (!viewerNotifyEnabled) return;
+            try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) { /* egal */ }
+            const original = document.title;
+            let flips = 0;
+            const timer = setInterval(() => {
+                document.title = flips++ % 2 ? original : '🔔 ' + title;
+                if (flips > 10 || !document.hidden) { clearInterval(timer); document.title = original; }
+            }, 900);
+            if (window.isSecureContext && 'Notification' in window && Notification.permission === 'granted') {
+                try {
+                    const n = new Notification(title, { body, tag: 'preachcut-viewer' });
+                    n.onclick = () => { window.focus(); n.close(); };
+                } catch (e) { /* Vibration reicht */ }
+            }
+        }
+
         async function pollViewer() {
             try {
                 const data = await apiJson('/api/current-job', { timeoutMs: 5000 });
@@ -901,6 +945,12 @@
                     return;
                 }
                 viewerSid = job.sid || viewerSid;
+                if (viewerLastState && viewerLastState !== job.state) {
+                    if (job.state === 'done') notifyViewer('PreachCut: Vorschau fertig 🎉', 'Ansehen und final bestätigen – direkt hier am Handy.');
+                    else if (job.state === 'error') notifyViewer('PreachCut: Etwas ist schiefgegangen', job.msg || 'Bitte am PC prüfen.');
+                    else if (job.state === 'cancelled') notifyViewer('PreachCut: Lauf abgebrochen', '');
+                }
+                viewerLastState = job.state;
                 const elapsed = job.started_at ? (Date.now() / 1000 - job.started_at) : 0;
                 document.getElementById('viewer-eta').textContent =
                     job.state === 'run' && pct >= 10 && elapsed > 20
