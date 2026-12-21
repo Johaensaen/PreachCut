@@ -137,11 +137,7 @@ def detect_speaker(sid):
         return {"ok": False, "error": "Kein Video in der Sitzung."}
     OUT.mkdir(parents=True, exist_ok=True)
     face_path = OUT / "speaker_face.jpg"
-    try:
-        from .analysis import extract_best_thumbnail
-        found = extract_best_thumbnail(videos[0], face_path)
-    except Exception:
-        found = False
+    found = _quick_face_crop(videos[0], face_path)
     profiles = _load().get("profiles", [])
     matches = []
     if found and face_path.exists():
@@ -192,3 +188,44 @@ def create_profile_from_face(sid, name):
         result = set_profile_photo(name, data_url)
     apply_profile(name)
     return result
+
+
+def _quick_face_crop(video_path, out_path):
+    """Schneller Gesichts-Ausschnitt: wenige Stichproben, Sekunden statt Minuten."""
+    try:
+        import cv2
+        cap = cv2.VideoCapture(str(video_path))
+        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        if total <= 0:
+            cap.release()
+            return False
+        cascade = cv2.CascadeClassifier(
+            cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+        best = None
+        for frac in (0.2, 0.35, 0.5, 0.65, 0.8):
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int(total * frac))
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                continue
+            small = cv2.resize(frame, (640, int(640 * frame.shape[0] / frame.shape[1])))
+            gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+            faces = cascade.detectMultiScale(gray, 1.1, 5, minSize=(40, 40))
+            for (x, y, w, h) in faces:
+                if best is None or w * h > best[0]:
+                    scale = frame.shape[1] / 640
+                    best = (w * h, frame, int(x * scale), int(y * scale),
+                            int(w * scale), int(h * scale))
+        cap.release()
+        if best is None:
+            return False
+        _, frame, x, y, w, h = best
+        pad_x, pad_top, pad_bot = int(w * 0.9), int(h * 0.7), int(h * 1.4)
+        x0, y0 = max(0, x - pad_x), max(0, y - pad_top)
+        x1 = min(frame.shape[1], x + w + pad_x)
+        y1 = min(frame.shape[0], y + h + pad_bot)
+        crop = frame[y0:y1, x0:x1]
+        if crop.size == 0:
+            return False
+        return bool(cv2.imwrite(str(out_path), crop))
+    except Exception:
+        return False

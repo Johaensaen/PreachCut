@@ -3065,16 +3065,28 @@
                 setAgentStage('analyze', AGENT_STAGE_SPEECH.analyze, 'Agentenlauf wird gestartet …');
                 const jid = SID + '_agent';
                 currentMainJobId = jid;
-                await apiJson('/agent-run', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        sid: SID, jid,
-                        language: document.getElementById('audio-language-select').value,
-                        custom_tags: document.getElementById('custom-tags-input').value.trim(),
-                        pause_for_checkpoints: document.getElementById('agent-checkpoints-toggle').checked
-                    })
-                });
+                // Geduldig starten: Sprecher-Erkennung kann den Server
+                // kurz beschäftigen – nicht gleich mit Fehler abbrechen.
+                let started = false, lastErr = null;
+                for (let attempt = 0; attempt < 8 && !started; attempt++) {
+                    try {
+                        await apiJson('/agent-run', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                sid: SID, jid,
+                                language: document.getElementById('audio-language-select').value,
+                                custom_tags: document.getElementById('custom-tags-input').value.trim(),
+                                pause_for_checkpoints: document.getElementById('agent-checkpoints-toggle').checked
+                            })
+                        });
+                        started = true;
+                    } catch (e) {
+                        lastErr = e;
+                        await new Promise(r => setTimeout(r, 800 + attempt * 600));
+                    }
+                }
+                if (!started) throw lastErr;
                 if (!agentFeedbackActive) return; // während des Starts abgebrochen
                 pollJob(jid, data => {
                     if (data.state !== 'done') return;
