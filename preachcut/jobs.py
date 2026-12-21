@@ -395,9 +395,6 @@ def process(p):
         intro_title = (plan.get("youtube") or {}).get("title") or derive_topic_from_segments(
             plan.get("segments"), church_name=get_brand().get("church_name") or "Predigt")
         intro_offset = INTRO_CARD_DURATION if get_settings().get("intro_card_enabled", True) else 0.0
-        render_long_video(src, out_main, trim_start, active_dur, job, ui_lang, 10, 74,
-                          segments=plan.get("segments"), session_dir=d, intro_title=intro_title,
-                          preview=preview)
         srt_path = write_srt_subtitles(d, OUT / "Sermon_Untertitel.srt", trim_start, active_dur,
                                        time_offset=intro_offset)
         candidates = plan.get("short_candidates") or []
@@ -409,6 +406,14 @@ def process(p):
         except Exception:
             short_count = 3
         picked = pick_distinct_shorts(candidates, count=short_count)
+        # Langversion läuft parallel zu den Shorts (GPU/CPU teilen sich
+        # die Arbeit, statt dass die Shorts auf die Langversion warten).
+        from concurrent.futures import ThreadPoolExecutor as _Pool
+        _long_pool = _Pool(max_workers=1)
+        _long_future = _long_pool.submit(
+            render_long_video, src, out_main, trim_start, active_dur, job, ui_lang, 10, 74,
+            segments=plan.get("segments"), session_dir=d, intro_title=intro_title,
+            preview=preview)
         rendered_shorts = []
         if not picked:
             render_short_clip(src, d, out_short, None, total_dur, job, ui_lang, 76, 92, preview=preview)
@@ -439,6 +444,8 @@ def process(p):
                     "score": cand.get("score"),
                     "score_reasons": cand.get("score_reasons") or [],
                 })
+        _long_future.result()
+        _long_pool.shutdown(wait=False)
         # Container normalisieren, damit Browser Dauer/Vorschau korrekt zeigen
         job["msg"] = "Videos werden für die Vorschau vorbereitet …"
         for rendered in dict.fromkeys([out_main, out_short] + [OUT / r["file"] for r in rendered_shorts]):

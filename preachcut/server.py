@@ -571,7 +571,7 @@ class H(BaseHTTPRequestHandler):
             print("[Job] Sitzung durch Neustart abgeschlossen – keine offenen Aufgaben.", flush=True)
             return self.send(b'{"ok":true}')
         if path == "/api/team":
-            from .team import add_profile, apply_profile, delete_profile, set_profile_photo, set_review_pin, team_status
+            from .team import add_profile, apply_profile, create_profile_from_face, delete_profile, detect_speaker, set_profile_photo, set_review_pin, team_status
             try:
                 action = p.get("action", "status")
                 if action == "add":
@@ -580,6 +580,10 @@ class H(BaseHTTPRequestHandler):
                     result = delete_profile(p.get("name"))
                 elif action == "apply":
                     result = apply_profile(p.get("name"))
+                elif action == "detect":
+                    result = detect_speaker(p.get("sid") or "")
+                elif action == "create_from_face":
+                    result = create_profile_from_face(p.get("sid") or "", p.get("name"))
                 elif action == "photo":
                     result = set_profile_photo(p.get("name"), p.get("data_url"))
                 elif action == "set_pin":

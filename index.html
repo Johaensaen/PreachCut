@@ -173,6 +173,30 @@
         </div>
     </div>
 
+    <div id="speaker-panel" style="z-index:9998" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 sm:p-10" role="dialog" aria-modal="true">
+        <div class="glass-panel rounded-2xl border border-indigo-500/30 w-full max-w-md max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
+            <div class="px-6 py-5 border-b border-slate-800">
+                <h2 class="text-lg font-bold text-white">🎙️ Wer predigt hier?</h2>
+                <p id="speaker-hint" class="text-xs text-slate-400 mt-1">Profil wählen oder neue Person anlegen – so wächst die Erkennung mit der Zeit.</p>
+            </div>
+            <div class="px-6 py-5 space-y-4 overflow-y-auto">
+                <img id="speaker-face" class="hidden w-36 h-36 object-cover rounded-2xl mx-auto border border-slate-700" alt="Erkannte Person">
+                <div id="speaker-matches" class="space-y-2"></div>
+                <div class="border-t border-slate-800 pt-4 space-y-2">
+                    <p class="text-xs font-bold text-white">Neue Person?</p>
+                    <div class="flex gap-2">
+                        <input id="speaker-new-name" type="text" placeholder="Name der Person" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white">
+                        <button type="button" onclick="createSpeakerProfile()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg">Profil anlegen</button>
+                    </div>
+                    <p class="text-[11px] text-slate-500">Das erkannte Bild wird gleich als Backup-Bild im Profil gespeichert.</p>
+                </div>
+            </div>
+            <div class="px-6 py-4 border-t border-slate-800 flex justify-end">
+                <button type="button" onclick="closeSpeakerDialog()" class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl">Überspringen</button>
+            </div>
+        </div>
+    </div>
+
     <div id="settings-panel" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 sm:p-10" role="dialog" aria-modal="true" aria-labelledby="settings-title" onclick="if (event.target === this) closeSettingsDialog()">
         <div class="settings-dialog glass-panel rounded-2xl border border-indigo-500/30 w-full max-w-3xl flex flex-col overflow-hidden shadow-2xl">
             <div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-800">
@@ -2017,10 +2041,61 @@
             document.getElementById('video-change-hint').classList.remove('hidden');
             document.getElementById('start-analysis-btn').disabled = startInFlight;
             buildVideoThumbnail(file, runId);
+            askSpeakerProfile();
         }
 
         function handleVideoSelect(ev) {
             setSelectedVideo(ev.target.files?.[0]);
+        }
+
+
+        async function askSpeakerProfile() {
+            try {
+                await ensureVideoUploaded();
+                const data = await apiJson('/api/team', { method: 'POST', headers: {'Content-Type':'application/json'},
+                    body: JSON.stringify({ action: 'detect', sid: SID }) });
+                const img = document.getElementById('speaker-face');
+                if (data.face_found && data.face_file) {
+                    img.src = '/output/' + data.face_file + '?t=' + Date.now();
+                    img.classList.remove('hidden');
+                } else {
+                    img.classList.add('hidden');
+                }
+                const box = document.getElementById('speaker-matches');
+                box.innerHTML = '';
+                const best = (data.matches || [])[0];
+                if (best && best.score > 0.45) {
+                    document.getElementById('speaker-hint').textContent =
+                        'Sieht aus wie ' + best.name + ' – stimmt das? Sonst anderes Profil wählen oder neue Person anlegen.';
+                }
+                (data.matches || []).forEach(m => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'w-full px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl text-left';
+                    btn.textContent = m.name + (m.score > 0.45 ? '  ·  wahrscheinlich ✓' : '') +
+                        (data.active_speaker === m.name ? '  ·  aktiv' : '');
+                    btn.onclick = async () => {
+                        await apiJson('/api/team', { method: 'POST', headers: {'Content-Type':'application/json'},
+                            body: JSON.stringify({ action: 'apply', name: m.name }) });
+                        closeSpeakerDialog();
+                    };
+                    box.appendChild(btn);
+                });
+                if (!(data.matches || []).length) {
+                    box.innerHTML = '<p class="text-xs text-slate-400">Noch keine Profile – lege unten die erste Person an.</p>';
+                }
+                document.getElementById('speaker-panel').classList.remove('hidden');
+            } catch (e) { /* Sprecher-Abfrage ist optional */ }
+        }
+        function closeSpeakerDialog() {
+            document.getElementById('speaker-panel').classList.add('hidden');
+        }
+        async function createSpeakerProfile() {
+            const name = document.getElementById('speaker-new-name').value.trim();
+            if (!name) return;
+            await apiJson('/api/team', { method: 'POST', headers: {'Content-Type':'application/json'},
+                body: JSON.stringify({ action: 'create_from_face', sid: SID, name }) });
+            closeSpeakerDialog();
         }
 
         function setupDropzone() {

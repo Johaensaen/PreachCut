@@ -121,3 +121,74 @@ def active_profile_photo():
             if path.exists():
                 return path
     return None
+
+
+def detect_speaker(sid):
+    """Person im Video erkennen und mit Profil-Backup-Bildern vergleichen.
+
+    Ehrlich heuristisch: Farb-/Struktur-Histogramm des Gesichts-Ausschnitts
+    gegen die hinterlegten Profilbilder. Reicht als Vorschlag („Ist das
+    Maria?“), die Entscheidung trifft immer der Nutzer im Dialog.
+    """
+    from .config import BASE, OUT, WORK
+    session = WORK / sid
+    videos = list(session.glob("video.*"))
+    if not videos:
+        return {"ok": False, "error": "Kein Video in der Sitzung."}
+    OUT.mkdir(parents=True, exist_ok=True)
+    face_path = OUT / "speaker_face.jpg"
+    try:
+        from .analysis import extract_best_thumbnail
+        found = extract_best_thumbnail(videos[0], face_path)
+    except Exception:
+        found = False
+    profiles = _load().get("profiles", [])
+    matches = []
+    if found and face_path.exists():
+        try:
+            import cv2
+            import numpy as np
+            def hist(path):
+                img = cv2.imread(str(path))
+                if img is None:
+                    return None
+                img = cv2.resize(img, (128, 128))
+                h = cv2.calcHist([img], [0, 1, 2], None, [16, 16, 16],
+                                 [0, 256, 0, 256, 0, 256])
+                cv2.normalize(h, h)
+                return h
+            face_hist = hist(face_path)
+            for profile in profiles:
+                score = 0.0
+                if profile.get("photo_file"):
+                    photo_hist = hist(BASE / profile["photo_file"])
+                    if face_hist is not None and photo_hist is not None:
+                        score = float(cv2.compareHist(face_hist, photo_hist,
+                                                      cv2.HISTCMP_CORREL))
+                matches.append({"name": profile.get("name"),
+                                "score": round(max(0.0, score), 3),
+                                "has_photo": bool(profile.get("photo_file"))})
+            matches.sort(key=lambda m: -m["score"])
+        except Exception:
+            matches = [{"name": p.get("name"), "score": 0, "has_photo": bool(p.get("photo_file"))}
+                       for p in profiles]
+    else:
+        matches = [{"name": p.get("name"), "score": 0, "has_photo": bool(p.get("photo_file"))}
+                   for p in profiles]
+    return {"ok": True, "face_found": bool(found),
+            "face_file": face_path.name if found else None,
+            "matches": matches,
+            "active_speaker": get_settings().get("speaker_name") or ""}
+
+
+def create_profile_from_face(sid, name):
+    """Neues Profil anlegen und erkanntes Gesicht als Backup-Bild speichern."""
+    from .config import OUT
+    result = add_profile(name)
+    face_path = OUT / "speaker_face.jpg"
+    if face_path.exists():
+        import base64
+        data_url = "data:image/jpeg;base64," + base64.b64encode(face_path.read_bytes()).decode()
+        result = set_profile_photo(name, data_url)
+    apply_profile(name)
+    return result

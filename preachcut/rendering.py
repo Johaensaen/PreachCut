@@ -120,7 +120,7 @@ def video_encode_args(profile=None):
     if encoder == "h264_amf":
         # AMD (Windows): Transcoding-Modus + konstante Qualität (CQP),
         # Pre-Analysis/VBAQ für bessere Qualität bei gleicher Dateigröße.
-        return ["-c:v", encoder, "-usage", "transcoding", "-quality", "balanced",
+        return ["-c:v", encoder, "-usage", "transcoding", "-quality", "speed" if profile and str(profile.get("crf")) == "28" else "balanced",
                 "-rc", "cqp", "-qp_i", profile["crf"], "-qp_p", profile["crf"],
                 "-qp_b", str(int(profile["crf"]) + 2),
                 "-preanalysis", "true", "-vbaq", "true",
@@ -227,7 +227,28 @@ def build_audio_filter(src, start_sec, duration, job=None, fade_in=0.4, fade_out
         return ",".join(fades) if fades else "anull"
     if job is not None:
         job["msg"] = "Audio wird vermessen (Lautheit) …"
-    measured = _measure_loudness(src, start_sec, duration, job=job)
+    # Messung cachen: Vorschau und Final-Render messen dieselbe Stelle
+    # nicht zweimal (bei 40 Min. Predigt ein spürbarer Block).
+    cache_key = None
+    measured = None
+    try:
+        import hashlib
+        stat = Path(src).stat()
+        cache_key = hashlib.sha256(
+            f"{stat.st_size}-{stat.st_mtime_ns}-{start_sec:.1f}-{duration:.1f}".encode()).hexdigest()[:24]
+        cache_file = CONFIG_DIR / f"loudness_{cache_key}.json"
+        if cache_file.exists():
+            measured = json.loads(cache_file.read_text(encoding="utf-8"))
+    except Exception:
+        cache_file = None
+    if measured is None:
+        measured = _measure_loudness(src, start_sec, duration, job=job)
+        try:
+            if measured is not None and cache_file:
+                CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+                cache_file.write_text(json.dumps(measured), encoding="utf-8")
+        except Exception:
+            pass
     if measured is None:
         # Messung fehlgeschlagen/still: nur Vor-Kette + Fades, kein Abbruch.
         return ",".join([AUDIO_PRE_CHAIN, "aresample=48000"] + fades)
