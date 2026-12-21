@@ -144,7 +144,7 @@
     <!-- Einstellungen als Dialog mit Bereichen (Tabs) -->
     <div id="history-panel" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 sm:p-10" role="dialog" aria-modal="true" onclick="if (event.target === this) closeHistory()">
         <div class="glass-panel rounded-2xl border border-indigo-500/30 w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
-            <div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-800">
+            <div class="settings-dialog-header flex items-center justify-between gap-3 border-b border-slate-800">
                 <div>
                     <h2 class="text-lg font-bold text-white">🗂️ Verlauf</h2>
                     <p class="text-[11px] text-slate-400">Frühere Predigten wieder öffnen – Ergebnisse bleiben erhalten.</p>
@@ -156,7 +156,7 @@
     </div>
 
     <div id="settings-panel" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 sm:p-10" role="dialog" aria-modal="true" aria-labelledby="settings-title" onclick="if (event.target === this) closeSettingsDialog()">
-        <div class="settings-dialog glass-panel rounded-2xl border border-indigo-500/30 w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
+        <div class="settings-dialog glass-panel rounded-2xl border border-indigo-500/30 w-full max-w-3xl flex flex-col overflow-hidden shadow-2xl">
             <div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-800">
                 <div>
                     <h2 id="settings-title" class="text-lg font-bold text-white">⚙️ Einstellungen</h2>
@@ -398,7 +398,7 @@
                 </div>
                 </div>
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-t border-slate-800">
+            <div class="settings-dialog-footer flex flex-wrap items-center justify-between gap-3 border-t border-slate-800">
                 <p class="text-[11px] text-slate-500">Branding-Übernahme und Bibliothek wirken sofort, Schalter nach dem Speichern.</p>
                 <div class="flex gap-2">
                     <button type="button" onclick="closeSettingsDialog()" class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl">Abbrechen</button>
@@ -984,7 +984,13 @@
                     body: JSON.stringify({ work_mode: currentWorkMode })
                 });
             } catch (e) {
-                showErrorPopup(e);
+                // Dialog schon wieder zu oder Agent läuft: kein Schreck-Popup,
+                // die zuletzt geladenen Werte bleiben einfach stehen.
+                if (!document.getElementById('settings-panel').classList.contains('hidden') && !jobRunning) {
+                    showErrorPopup(e);
+                } else {
+                    console.warn('Einstellungen konnten gerade nicht geladen werden (Server ausgelastet?)', e);
+                }
             }
         }
 
@@ -2941,7 +2947,14 @@
         async function openSettingsDrawer(tab = 'branding') {
             openSettingsDialog(tab);
             try {
-                const data = await apiJson('/api/settings');
+                // Während eines Laufs ist der Rechner ausgelastet; geduldig
+                // erneut versuchen statt Fehler-Popup nach dem Schließen.
+                let data, lastErr;
+                for (let attempt = 0; attempt < 6; attempt++) {
+                    try { data = await apiJson('/api/settings'); lastErr = null; break; }
+                    catch (err) { lastErr = err; await new Promise(r => setTimeout(r, 600 + attempt * 500)); }
+                }
+                if (lastErr) throw lastErr;
                 const brand = data.brand || {};
                 document.getElementById('brand-logo-status').textContent = brand.logo_file ? `Aktiv: ${brand.logo_file}` : 'Kein Logo hinterlegt';
                 document.getElementById('brand-verse-status').textContent = brand.verse_template_file ? `Aktiv: ${brand.verse_template_file}` : 'Keine Vorlage hinterlegt';

@@ -288,8 +288,9 @@ button:disabled {
     background: #0f172a; border: 2px solid #6366f1;
     color: #a5b4fc; font-size: .75rem;
 }
-.agent-avatar[data-state="waking"] .agent-avatar-badge { animation: agent-bell .45s ease-in-out 4; transform-origin: top center; }
-.agent-avatar[data-state="working"] .agent-avatar-badge i { animation: agent-spin 2.4s linear infinite; }
+/* Badge wackelt nicht – nur das Zahnrad darin dreht sich ruhig. */
+.agent-avatar-badge { animation: none; transform: none; }
+.agent-avatar[data-state="working"] .agent-avatar-badge i { animation: agent-spin 2.4s linear infinite; transform-origin: center; }
 .agent-zzz {
     position: absolute; top: -6px; right: 2px;
     color: #7dd3fc; font-weight: 800; opacity: 0; pointer-events: none;
@@ -408,9 +409,14 @@ button:disabled {
 #error-modal-text { margin-top: .35rem; overflow-wrap: anywhere; }
 
 /* Einstellungen als Dialog mit Bereichs-Navigation */
-.settings-dialog-body { display: flex; }
+/* Feste Dialog-Höhe: Kopf/Fuß bleiben stehen, Inhalt scrollt.
+   Einheitliches Padding rundum, Buttons nie an der Kante. */
+.settings-dialog { height: min(760px, 88vh); }
+.settings-dialog-header { padding: 20px 24px; flex-shrink: 0; }
+.settings-dialog-footer { padding: 16px 24px; flex-shrink: 0; }
+.settings-dialog-body { display: flex; flex: 1; min-height: 0; }
 .settings-nav {
-    width: 230px; flex-shrink: 0; padding: 14px 10px;
+    width: 230px; flex-shrink: 0; padding: 20px 16px;
     border-right: 1px solid rgb(30 41 59); display: flex; flex-direction: column; gap: 4px;
     overflow-y: auto;
 }
@@ -424,7 +430,7 @@ button:disabled {
 .settings-tab-icon { font-size: 15px; line-height: 1.3; }
 .settings-tab-title { display: block; font-size: 12.5px; font-weight: 700; }
 .settings-tab-sub { display: block; font-size: 10.5px; color: rgb(148 163 184); margin-top: 1px; line-height: 1.35; }
-.settings-content { flex: 1; min-width: 0; overflow-y: auto; padding: 20px 22px; }
+.settings-content { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: 24px; scrollbar-gutter: stable; }
 @media (max-width: 720px) {
     .settings-dialog-body { flex-direction: column; }
     .settings-nav {
@@ -433,7 +439,7 @@ button:disabled {
     }
     .settings-tab { flex-shrink: 0; }
     .settings-tab-sub { display: none; }
-    .settings-content { padding: 16px; }
+    .settings-content { padding: 20px; } .settings-dialog { height: min(760px, 92vh); } .settings-dialog-header, .settings-dialog-footer { padding: 16px 20px; }
 }
 
 /* ---------- Light Mode ----------
