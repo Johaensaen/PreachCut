@@ -74,9 +74,13 @@ def split_scripture_for_short(ref_label, text, start_sec, end_sec, max_chars=115
     dur = max(2.0, end_f - start_f)
     linear_mid = round(start_f + dur * (len(part1_txt) / max(1, len(part1_txt) + len(part2_txt))), 1)
     mid_sec = find_exact_split_timestamp(word_objs, start_f, end_f, part1_txt, linear_mid)
+    if clean_ref.lower().startswith("tag:"):
+        label1, label2 = f"{clean_ref} (Teil 1)", f"{clean_ref} (Teil 2)"
+    else:
+        label1, label2 = f"{clean_ref}a", f"{clean_ref}b"
     return [
-        {"part_label": f"{clean_ref}a", "start_sec": start_f, "end_sec": mid_sec, "text": part1_txt},
-        {"part_label": f"{clean_ref}b", "start_sec": mid_sec, "end_sec": round(start_f + dur, 1), "text": part2_txt}
+        {"part_label": label1, "start_sec": start_f, "end_sec": mid_sec, "text": part1_txt},
+        {"part_label": label2, "start_sec": mid_sec, "end_sec": round(start_f + dur, 1), "text": part2_txt}
     ]
 
 
@@ -129,13 +133,23 @@ def find_refs(words, lang_config, custom_tags=None):
             ref_parts = [book]
             chapter, j2 = _parse_spoken_number(toks, j, units, tens)
             if chapter is not None:
-                ref_parts.append(str(chapter))
                 j = j2
-                if j < len(toks) and toks[j][0] in (",", ":"):
+                verse = None
+                if chapter >= 100:
+                    # Whisper schreibt gern "Lukas 322" statt "Lukas 3,22"
+                    cand_chapter, cand_verse = divmod(chapter, 100)
+                    if 1 <= cand_chapter <= 30 and 1 <= cand_verse <= 80:
+                        chapter, verse = cand_chapter, cand_verse
+                if verse is None and j < len(toks) and toks[j][0] in (",", ":"):
                     verse, j3 = _parse_spoken_number(toks, j + 1, units, tens)
                     if verse is not None:
-                        ref_parts[-1] = f"{ref_parts[-1]}, {verse}"
                         j = j3
+                if verse is None and j < len(toks):
+                    # "Lukas 3 22" ohne Komma: zweite Zahl ist der Vers
+                    cand, j3 = _parse_spoken_number(toks, j, units, tens)
+                    if cand is not None and 1 <= cand <= 80:
+                        verse, j = cand, j3
+                ref_parts.append(str(chapter) if verse is None else f"{chapter}, {verse}")
             full_ref = " ".join(ref_parts)
             text = " ".join(x for _, x in words[max(wi, 0):wi + 28])
             if not (found and found[-1]["ref"] == full_ref and t - found[-1]["t"] < 90):
@@ -349,8 +363,8 @@ def _score_thumbnail_face(face, frame_w, frame_h):
     score = (
         conf * 30
         + size_score * 18
-        + max(0.0, min(1.0, (head_up - 0.28) / 0.30)) * 30
-        + max(0.0, min(1.0, (smile_w - 0.30) / 0.35)) * 16
+        + max(0.0, min(1.0, (head_up - 0.30) / 0.28)) * 38
+        + max(0.0, min(1.0, (smile_w - 0.30) / 0.35)) * 22
         + max(0.0, min(1.0, (corner_lift + 0.28) / 0.30)) * 8
         + edge * 8
     )
@@ -386,7 +400,7 @@ def extract_best_thumbnail(video_path, output_image_path, job=None):
         face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
         start_f, end_f = int(total_frames * 0.05), int(total_frames * 0.95)
         # Viele Kandidaten: Der einladende Moment ist selten der erste.
-        step = max(1, (end_f - start_f) // 140)
+        step = max(1, (end_f - start_f) // 220)
         best_score, best_frame, best_face, fallback_frame = -1.0, None, None, None
         scale = 640.0 / width
         small_h = max(1, int(height * scale))
@@ -421,7 +435,19 @@ def extract_best_thumbnail(video_path, output_image_path, job=None):
                     face_box = [fx / scale, fy / scale, fw / scale, fh / scale]
             if face_box is None:
                 continue  # ohne sichtbares Gesicht kein Thumbnail-Moment
-            score = face_score + sharpness + light_score
+            # Augen offen? Offene Augen erzeugen Kontrast (dunkle Pupille/
+            # Wimpern auf Haut), geschlossene sind eine ruhige Linie.
+            eye_score = 0.0
+            try:
+                fx, fy, fw, fh = [v * scale for v in face_box]
+                eye_y0 = int(max(0, fy + fh * 0.28)); eye_y1 = int(min(small_h, fy + fh * 0.48))
+                eye_x0 = int(max(0, fx + fw * 0.12)); eye_x1 = int(min(640, fx + fw * 0.88))
+                patch = gray[eye_y0:eye_y1, eye_x0:eye_x1]
+                if patch.size:
+                    eye_score = min(18.0, float(patch.std()) * 0.55)
+            except Exception:
+                pass
+            score = face_score + sharpness + light_score + eye_score
             if score > best_score:
                 best_score, best_frame, best_face = score, frame.copy(), face_box
         cap.release()

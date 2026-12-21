@@ -305,6 +305,10 @@
                         <span>Sprecher-Gesichtstracking im 9:16-Short (YuNet)</span>
                     </label>
                     <label class="flex items-center gap-2 text-xs text-slate-200">
+                        <input type="checkbox" id="set-long-follow" checked class="rounded bg-slate-950 border-slate-700">
+                        <span>Im Langvideo dem Sprecher sanft folgen (leichter Zoom, ruhiges Schwenken, volles 16:9)</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs text-slate-200">
                         <input type="checkbox" id="set-allow-model-dl" checked class="rounded bg-slate-950 border-slate-700">
                         <span>Fehlende Modelle bei Bedarf herunterladen</span>
                     </label>
@@ -2666,6 +2670,7 @@
                         auto_scroll_enabled: autoScrollEnabled,
                         ai_highlights_enabled: document.getElementById('set-ai-highlights').checked,
                         face_tracking_enabled: document.getElementById('set-face-tracking').checked,
+                        long_speaker_follow_enabled: document.getElementById('set-long-follow').checked,
                         ai_allow_model_download: document.getElementById('set-allow-model-dl').checked,
                         render_quality: document.getElementById('set-render-quality').value,
                         render_encoder: document.getElementById('set-render-encoder').value,
@@ -2757,6 +2762,7 @@
                 document.getElementById('set-autoscroll').checked = autoScrollEnabled;
                 document.getElementById('set-ai-highlights').checked = st.ai_highlights_enabled !== false;
                 document.getElementById('set-face-tracking').checked = st.face_tracking_enabled !== false;
+                document.getElementById('set-long-follow').checked = st.long_speaker_follow_enabled !== false;
                 document.getElementById('set-allow-model-dl').checked = st.ai_allow_model_download !== false;
                 document.getElementById('agent-checkpoints-toggle').checked = st.agent_pause_for_checkpoints !== false;
                 document.getElementById('set-render-quality').value = st.render_quality === 'fast' ? 'fast' : 'high';

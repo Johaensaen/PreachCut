@@ -71,6 +71,7 @@ DEFAULT_SETTINGS = {
     "auto_scroll_enabled": True,
     "ai_highlights_enabled": True,
     "face_tracking_enabled": True,
+    "long_speaker_follow_enabled": True,
     "ai_allow_model_download": True,
     "render_quality": "high",
     "render_encoder": "auto",

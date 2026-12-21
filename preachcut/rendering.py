@@ -894,6 +894,65 @@ def render_short_clip(src, d, out_short, chosen_cand, total_dur, job, ui_lang, s
     append_endcard(out_short, "short", 2.5, job=job, work_dir=d)
 
 
+def long_follow_filter(src, session_dir, trim_start, duration, preview=False):
+    """Sanftes Folgen im Langvideo: leichter Zoom (12 %), ruhiges Schwenken.
+
+    Sprecherposition alle 4 s messen, stark glätten, nur einen Teil der
+    Abweichung ausgleichen und den Schwenk auf ±6 % Bildbreite begrenzen.
+    So bleibt die Qualität gut und das Bild wirkt wie eine ruhige Kamera,
+    nicht wie ein digitaler Zoom-Flug. Ohne Gesicht: None (normaler Filter).
+    """
+    settings = get_settings()
+    if not settings.get("long_speaker_follow_enabled", True) or not session_dir:
+        return None
+    size = probe_video_size(src)
+    if not size or abs(size[0] / max(1, size[1]) - 16 / 9) >= 0.02:
+        return None
+    try:
+        allow_dl = bool(settings.get("ai_allow_model_download", False))
+        face_model = media_ai.ensure_face_model(MODELS_DIR, allow_download=allow_dl)
+        if not face_model or not face_model.exists():
+            return None
+        centers = media_ai.track_speaker_centers(
+            src, get_ffmpeg(), trim_start, duration, face_model, session_dir, fps="1/4")
+    except Exception:
+        return None
+    if not centers or len(centers) < 3:
+        return None
+    # Stark glätten (ruhige Kamera) + Totzone um die Mitte
+    smoothed, current = [], centers[0]
+    for center in centers:
+        current = current * 0.82 + center * 0.18
+        offset = current - 0.5
+        if abs(offset) < 0.03:
+            offset = 0.0
+        smoothed.append(max(-0.06, min(0.06, offset * 0.55)))
+    if max(abs(v) for v in smoothed) < 0.012:
+        return None  # Sprecher steht mittig: kein Zoom nötig, volle Qualität
+    w, h = PREVIEW_LONG_SIZE if preview else FINAL_LONG_SIZE
+    zoom_w, zoom_h = int(w * 1.12) // 2 * 2, int(h * 1.12) // 2 * 2
+    # Schwenk per sendcmd alle 0,5 s interpoliert an crop übergeben
+    cmd_file = Path(session_dir) / "long_follow_sendcmd.txt"
+    lines = []
+    steps = int(duration * 2) + 1
+    for step in range(steps):
+        t = step * 0.5
+        pos = min(len(smoothed) - 1, t / 4.0)
+        lo = int(pos)
+        hi = min(len(smoothed) - 1, lo + 1)
+        offset = smoothed[lo] + (smoothed[hi] - smoothed[lo]) * (pos - lo)
+        x = int((zoom_w - w) / 2 + offset * zoom_w)
+        x = max(0, min(zoom_w - w, x))
+        lines.append(f"{t:.1f} crop x {x};")
+    cmd_file.write_text("\n".join(lines), encoding="utf-8")
+    fades = video_fade_filter(duration)
+    sendcmd_path = str(cmd_file).replace("\\", "/").replace(":", "\\:")
+    return (f"[0:v]scale={zoom_w}:{zoom_h}:flags=lanczos,"
+            f"sendcmd=f='{sendcmd_path}',crop={w}:{h}:x={(zoom_w - w) // 2}:y={(zoom_h - h) // 2},"
+            "setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+            + fades + "[vout]")
+
+
 def long_video_filter(src, duration, preview=False):
     """16:9-Filter: bei 16:9-Quellen direkt skalieren, sonst unscharfer
     Hintergrund aus dem Video selbst statt schwarzer Balken."""
@@ -902,12 +961,12 @@ def long_video_filter(src, duration, preview=False):
     size = probe_video_size(src)
     if size and abs(size[0] / max(1, size[1]) - 16 / 9) < 0.02:
         return (f"[0:v]scale={w}:{h}:flags=lanczos,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709" + fades + "[vout]")
+    # Immer voll ausgefülltes 16:9: Quelle füllend skalieren und mittig
+    # beschneiden statt Balken – das Bild füllt den ganzen Rahmen.
     return (
-        "[0:v]split=2[bg][fg];"
-        f"[bg]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
-        f"crop={w}:{h},boxblur=24:6,eq=brightness=-0.08:saturation=0.85[bgb];"
-        f"[fg]scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos[fgs];"
-        "[bgb][fgs]overlay=(W-w)/2:(H-h)/2,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709" + fades + "[vout]"
+        f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
+        f"crop={w}:{h},setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+        + fades + "[vout]"
     )
 
 
@@ -923,7 +982,8 @@ def render_long_video(src, out_main, trim_start, active_dur, job, ui_lang, start
                       logo_corner_overlay(session_dir, active_dur)):
             if extra:
                 overlays.append(extra)
-    video_filter = long_video_filter(src, active_dur, preview=preview)
+    video_filter = long_follow_filter(src, session_dir, trim_start, active_dur, preview=preview) \
+        or long_video_filter(src, active_dur, preview=preview)
     overlay_inputs = []
     if overlays:
         video_filter = video_filter.replace("[vout]", "[vbase]")

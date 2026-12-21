@@ -339,14 +339,14 @@ def suggest_highlights(words, refs, duration, model_dir, progress=None, language
         if text:
             notes.append(text)
 
-def track_speaker_centers(source, ffmpeg, start, duration, face_model, temp_root):
+def track_speaker_centers(source, ffmpeg, start, duration, face_model, temp_root, fps=1):
     import cv2
 
     with tempfile.TemporaryDirectory(prefix="crop-", dir=temp_root) as directory:
         pattern = str(Path(directory) / "frame-%04d.jpg")
         subprocess.run([
             ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{start}", "-t", f"{duration}",
-            "-i", str(source), "-vf", "fps=1,scale=640:-2", "-q:v", "5", pattern
+            "-i", str(source), "-vf", f"fps={fps},scale=640:-2", "-q:v", "5", pattern
         ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         frames = sorted(Path(directory).glob("frame-*.jpg"))
         if not frames:
