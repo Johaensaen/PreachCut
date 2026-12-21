@@ -9,7 +9,7 @@ from pathlib import Path
 
 import media_ai
 
-from .config import BASE, MODELS_DIR, OUT, get_brand, get_msg, get_settings
+from .config import BASE, CONFIG_DIR, MODELS_DIR, OUT, get_brand, get_msg, get_settings
 
 FF = "ffmpeg"
 
@@ -366,6 +366,33 @@ def render_brand_short_overlay_image(part_label, verse_text, out_path):
     elif brand.get("church_name"):
         draw.text((130, 1560), brand["church_name"].strip(), fill=accent_rgb, font=sub_font)
     img.save(str(out_path), format="JPEG", quality=92)
+
+
+def render_short_verse_card(part_label, verse_text, out_path):
+    """Vers als kleines, halbtransparentes Fenster (PNG mit Alpha).
+
+    Liegt oben über dem Sprecher statt den ganzen Short zu verdecken.
+    """
+    from PIL import Image, ImageDraw
+    brand = get_brand()
+    primary_rgb = hex_to_rgb(brand.get("colors", {}).get("primary"), (79, 70, 229))
+    accent_rgb = hex_to_rgb(brand.get("colors", {}).get("secondary"), (56, 189, 248))
+    img = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    # Karte oben, Sprecher bleibt darunter sichtbar
+    draw.rounded_rectangle((56, 150, 1024, 640), radius=36,
+                           fill=(13, 20, 38, 215), outline=primary_rgb + (255,), width=4)
+    draw.text((110, 195), (part_label or "").strip(), fill=accent_rgb + (255,),
+              font=load_pillow_font(48, bold=True))
+    draw.line((110, 272, 970, 272), fill=primary_rgb + (255,), width=3)
+    y = 305
+    for line in wrap_text_lines(draw, verse_text or "", load_pillow_font(46), 860, max_lines=5):
+        draw.text((110, y), line, fill=(248, 250, 252, 255), font=load_pillow_font(46))
+        y += 62
+    if brand.get("church_name"):
+        draw.text((110, 575), brand["church_name"].strip(), fill=accent_rgb + (255,),
+                  font=load_pillow_font(28, bold=True))
+    img.save(str(out_path), format="PNG")
 
 
 def cutout_speaker(speaker_img):
@@ -877,14 +904,25 @@ def render_short_clip(src, d, out_short, chosen_cand, total_dur, job, ui_lang, s
     captions_ass = build_short_captions_ass(d, clip_start, clip_dur, hook_title=hook_title)
     captions_filter = _subtitles_filter(captions_ass) if captions_ass else ""
     if chosen_cand and chosen_cand.get("use_brand_overlay"):
-        overlay_img = d / Path(chosen_cand["patched_slide_file"]).name if chosen_cand.get("patched_slide_file") else (d / "short_brand_layer.jpg")
-        if not overlay_img.exists():
-            render_brand_short_overlay_image(chosen_cand.get("label", ""), chosen_cand.get("text", ""), overlay_img)
+        # Vers nur als kleines Fenster über dem Sprecher und nur kurz am
+        # Anfang – danach gehört der Short dem Sprecher, nicht der Folie.
+        overlay_img = d / "short_verse_card.png"
+        render_short_verse_card(chosen_cand.get("label", ""), chosen_cand.get("text", ""), overlay_img)
         sw, sh = PREVIEW_SHORT_SIZE if preview else FINAL_SHORT_SIZE
-        brand_vf = f"scale={sw}:{sh}:flags=lanczos,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+        verse_secs = max(3.0, min(6.0, clip_dur / 3.0))
+        base_vf = build_vertical_filter(src, d, clip_start, clip_dur, preview=preview)
+        fc = (f"[0:v]{base_vf}[base];"
+              f"[1:v]scale={sw}:{sh}:flags=lanczos,format=rgba,"
+              f"fade=t=in:st=0:d=0.4:alpha=1,fade=t=out:st={verse_secs - 0.5:.2f}:d=0.5:alpha=1[card];"
+              f"[base][card]overlay=0:0:enable='between(t,0,{verse_secs:.2f})'[v]")
         if captions_filter:
-            brand_vf += "," + captions_filter
-        cmd = [ff, "-y", "-loop", "1", "-framerate", "25", "-t", f"{clip_dur}", "-i", str(overlay_img), "-ss", f"{clip_start}", "-t", f"{clip_dur}", "-i", str(src), "-vf", brand_vf, "-map", "0:v", "-map", "1:a?"] + video_encode_args(profile) + audio_args + ["-movflags", "+faststart", str(out_short)]
+            fc += f";[v]{captions_filter}[vout]"
+            vmap = "[vout]"
+        else:
+            vmap = "[v]"
+        cmd = [ff, "-y", "-ss", f"{clip_start}", "-t", f"{clip_dur}", "-i", str(src),
+               "-loop", "1", "-framerate", "25", "-t", f"{clip_dur}", "-i", str(overlay_img),
+               "-filter_complex", fc, "-map", vmap, "-map", "0:a?"] + video_encode_args(profile) + audio_args + ["-movflags", "+faststart", str(out_short)]
     else:
         vf = build_vertical_filter(src, d, clip_start, clip_dur, preview=preview)
         if captions_filter:
@@ -905,16 +943,16 @@ def long_follow_filter(src, session_dir, trim_start, duration, preview=False):
     settings = get_settings()
     if not settings.get("long_speaker_follow_enabled", True) or not session_dir:
         return None
-    size = probe_video_size(src)
-    if not size or abs(size[0] / max(1, size[1]) - 16 / 9) >= 0.02:
-        return None
+    # Auch bei Nicht-16:9-Quellen folgen (füllend skalieren statt Balken)
     try:
         allow_dl = bool(settings.get("ai_allow_model_download", False))
         face_model = media_ai.ensure_face_model(MODELS_DIR, allow_download=allow_dl)
         if not face_model or not face_model.exists():
             return None
-        centers = media_ai.track_speaker_centers(
+        profile = media_ai.track_speaker_profile(
             src, get_ffmpeg(), trim_start, duration, face_model, session_dir, fps="1/4")
+        centers = profile["centers"]
+        face_ratio = profile.get("face_height_ratio")
     except Exception:
         return None
     if not centers or len(centers) < 3:
@@ -926,11 +964,29 @@ def long_follow_filter(src, session_dir, trim_start, duration, preview=False):
         offset = current - 0.5
         if abs(offset) < 0.03:
             offset = 0.0
-        smoothed.append(max(-0.06, min(0.06, offset * 0.55)))
-    if max(abs(v) for v in smoothed) < 0.012:
-        return None  # Sprecher steht mittig: kein Zoom nötig, volle Qualität
+        smoothed.append(max(-0.08, min(0.08, offset * 0.7)))
+    # Auch bei mittigem Sprecher leicht zoomen: Person wirkt näher,
+    # statt viel Raum um sie herum zu zeigen.
     w, h = PREVIEW_LONG_SIZE if preview else FINAL_LONG_SIZE
-    zoom_w, zoom_h = int(w * 1.12) // 2 * 2, int(h * 1.12) // 2 * 2
+    # Adaptiver Zoom statt Festwert: Ziel ist eine einheitliche
+    # Sprechergröße (Gesicht ca. 20 % der Bildhöhe), egal ob die
+    # Aufnahme schon gezoomt war oder viel Raum zeigt. Median über
+    # die ganze Predigt, geglättet mit früheren Läufen (Verlauf).
+    zoom = 1.18
+    if face_ratio and face_ratio > 0.02:
+        zoom = max(1.05, min(1.45, 0.20 / face_ratio))
+        try:
+            hist_file = CONFIG_DIR / "zoom_history.json"
+            history = []
+            if hist_file.exists():
+                history = [float(v) for v in json.loads(hist_file.read_text(encoding="utf-8"))][-9:]
+            if history:
+                zoom = zoom * 0.7 + (sum(history) / len(history)) * 0.3
+            CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+            hist_file.write_text(json.dumps((history + [round(zoom, 3)])[-10:]), encoding="utf-8")
+        except Exception:
+            pass
+    zoom_w, zoom_h = int(w * zoom) // 2 * 2, int(h * zoom) // 2 * 2
     # Schwenk per sendcmd alle 0,5 s interpoliert an crop übergeben
     cmd_file = Path(session_dir) / "long_follow_sendcmd.txt"
     lines = []
@@ -947,7 +1003,8 @@ def long_follow_filter(src, session_dir, trim_start, duration, preview=False):
     cmd_file.write_text("\n".join(lines), encoding="utf-8")
     fades = video_fade_filter(duration)
     sendcmd_path = str(cmd_file).replace("\\", "/").replace(":", "\\:")
-    return (f"[0:v]scale={zoom_w}:{zoom_h}:flags=lanczos,"
+    return (f"[0:v]scale={zoom_w}:{zoom_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+            f"crop={zoom_w}:{zoom_h},"
             f"sendcmd=f='{sendcmd_path}',crop={w}:{h}:x={(zoom_w - w) // 2}:y={(zoom_h - h) // 2},"
             "setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
             + fades + "[vout]")

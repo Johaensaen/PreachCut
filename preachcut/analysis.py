@@ -447,6 +447,15 @@ def extract_best_thumbnail(video_path, output_image_path, job=None):
                     eye_score = min(18.0, float(patch.std()) * 0.55)
             except Exception:
                 pass
+            # Gesicht zu klein oder am Bildrand angeschnitten: kein guter
+            # Thumbnail-Moment (sonst sieht man nur Körper ohne Kopf).
+            fx0, fy0, fw0, fh0 = face_box
+            if fh0 < height * 0.09:
+                face_score -= 45.0
+            if fy0 < height * 0.04 or fy0 + fh0 > height * 0.92:
+                face_score -= 35.0
+            if fx0 < width * 0.02 or fx0 + fw0 > width * 0.98:
+                face_score -= 20.0
             score = face_score + sharpness + light_score + eye_score
             if score > best_score:
                 best_score, best_frame, best_face = score, frame.copy(), face_box
@@ -459,10 +468,14 @@ def extract_best_thumbnail(video_path, output_image_path, job=None):
             # ungefähr hochformatig für die Thumbnail-Layouts.
             fx, fy, fw, fh = best_face
             cx, cy = fx + fw / 2, fy + fh / 2
-            crop_h = min(height, fh * 3.4)
+            crop_h = min(height, fh * 2.7)
             crop_w = min(width, crop_h * 0.92)
             x0 = int(max(0, min(width - crop_w, cx - crop_w / 2)))
-            y0 = int(max(0, min(height - crop_h, cy - crop_h * 0.34)))
+            # Gesicht im oberen Drittel, mit Luft über dem Kopf – nie
+            # so beschneiden, dass der Kopf abgeschnitten wird.
+            y0 = int(max(0, min(height - crop_h, fy - crop_h * 0.16)))
+            if y0 > fy - fh * 0.25:
+                y0 = int(max(0, fy - fh * 0.25))
             chosen = chosen[y0:int(y0 + crop_h), x0:int(x0 + crop_w)]
         cv2.imwrite(str(output_image_path), chosen, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
         return True

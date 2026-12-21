@@ -339,7 +339,7 @@ def suggest_highlights(words, refs, duration, model_dir, progress=None, language
         if text:
             notes.append(text)
 
-def track_speaker_centers(source, ffmpeg, start, duration, face_model, temp_root, fps=1):
+def track_speaker_profile(source, ffmpeg, start, duration, face_model, temp_root, fps=1):
     import cv2
 
     with tempfile.TemporaryDirectory(prefix="crop-", dir=temp_root) as directory:
@@ -350,9 +350,10 @@ def track_speaker_centers(source, ffmpeg, start, duration, face_model, temp_root
         ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         frames = sorted(Path(directory).glob("frame-*.jpg"))
         if not frames:
-            return []
+            return {"centers": [], "face_height_ratio": None}
         detector = cv2.FaceDetectorYN.create(str(face_model), "", (640, 360), 0.55, 0.3, 5000)
         centers = []
+        face_heights = []
         previous = None
         for frame_path in frames:
             frame = cv2.imread(str(frame_path))
@@ -369,19 +370,21 @@ def track_speaker_centers(source, ffmpeg, start, duration, face_model, temp_root
                     x, y, face_width, face_height = face[:4]
                     center = float(x + face_width / 2) / width
                     area_score = float(face_width * face_height * face[14])
-                    scored.append((center, area_score))
+                    scored.append((center, area_score, float(face_height) / height))
                 if previous is None:
-                    chosen = max(scored, key=lambda item: item[1])[0]
+                    chosen_item = max(scored, key=lambda item: item[1])
                 else:
                     nearby = [item for item in scored if abs(item[0] - previous) < 0.28]
-                    chosen = min(nearby, key=lambda item: abs(item[0] - previous))[0] if nearby else max(scored, key=lambda item: item[1])[0]
+                    chosen_item = min(nearby, key=lambda item: abs(item[0] - previous)) if nearby else max(scored, key=lambda item: item[1])
+                chosen = chosen_item[0]
                 previous = chosen
                 centers.append(chosen)
+                face_heights.append(chosen_item[2])
             else:
                 centers.append(None)
         known = [index for index, center in enumerate(centers) if center is not None]
         if not known:
-            return []
+            return {"centers": [], "face_height_ratio": None}
         for index, center in enumerate(centers):
             if center is None:
                 nearest = min(known, key=lambda known_index: abs(known_index - index))
@@ -390,7 +393,16 @@ def track_speaker_centers(source, ffmpeg, start, duration, face_model, temp_root
         for center in centers:
             bounded = min(0.95, max(0.05, float(center)))
             smoothed.append(bounded if not smoothed else smoothed[-1] * 0.65 + bounded * 0.35)
-        return smoothed
+        median_face = None
+        if face_heights:
+            ordered = sorted(face_heights)
+            median_face = ordered[len(ordered) // 2]
+        return {"centers": smoothed, "face_height_ratio": median_face}
+
+
+def track_speaker_centers(source, ffmpeg, start, duration, face_model, temp_root, fps=1):
+    return track_speaker_profile(source, ffmpeg, start, duration, face_model, temp_root, fps=fps)["centers"]
+
 
 def vertical_crop_filter(centers, width):
     if not centers:

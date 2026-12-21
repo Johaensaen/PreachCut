@@ -487,6 +487,24 @@ def compute_agent_trim(session_dir, duration):
     if not starts or not ends:
         return fallback
     speech_start, speech_end = min(starts), max(ends)
+    # Aufbau vor der Predigt weg: kurze Wortmeldung (z. B. Person im Bild,
+    # die noch etwas sagt), dann Pause, dann beginnt die Predigt richtig.
+    # Isolierte Anfangs-Sprache vor einer deutlichen Pause wird übersprungen.
+    try:
+        ordered = sorted((float(w["start"]), float(w["end"])) for w in words
+                         if w.get("start") is not None and w.get("end") is not None)
+        for i in range(len(ordered) - 1):
+            gap = ordered[i + 1][0] - ordered[i][1]
+            before_words = i + 1
+            before_span = ordered[i][1] - ordered[0][0]
+            if (ordered[i + 1][0] <= 240 and gap >= 2.5
+                    and (before_words <= 25 or before_span <= 20)
+                    and ordered[i + 1][0] > speech_start + 3):
+                speech_start = ordered[i + 1][0]
+            elif ordered[i + 1][0] > 240:
+                break
+    except Exception:
+        pass
     start_sec = max(0.0, min(speech_start - 0.8, 120.0))
     end_sec = min(duration, max(speech_end + 1.2, duration - 180.0))
     if start_sec < 0.3:
