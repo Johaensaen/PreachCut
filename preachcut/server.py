@@ -272,7 +272,7 @@ class H(BaseHTTPRequestHandler):
                     ctype = "text/css; charset=utf-8"
                 elif target.suffix.lower() == ".js":
                     ctype = "application/javascript; charset=utf-8"
-                return self.send(target.read_bytes(), ctype or "application/octet-stream", extra_headers={"Cache-Control": "public, max-age=3600"})
+                return self.send(target.read_bytes(), ctype or "application/octet-stream", extra_headers={"Cache-Control": "no-store"})
             return self.send_error(404)
         if path == "/api/ping":
             # Winziger Lebenszeichen-Endpunkt: Die UI prüft damit nach einem
