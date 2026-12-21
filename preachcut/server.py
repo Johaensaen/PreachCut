@@ -492,6 +492,15 @@ class H(BaseHTTPRequestHandler):
                 return self.send(json.dumps({"ok": False, "error": str(exc)},
                                             ensure_ascii=False).encode(), status=400)
             return self.send(b'{"ok":false,"error":"Unknown endpoint"}', status=404)
+        if path == "/api/preflight":
+            sid = str(p.get("sid") or "")
+            session_dir = WORK / sid
+            videos = list(session_dir.glob("video.*")) if sid and session_dir.exists() else []
+            if not videos:
+                return self.send(b'{"ok":false,"error":"Kein Video in dieser Session gefunden. Bitte zuerst hochladen."}', status=404)
+            from .analysis import run_preflight_check
+            return self.send(json.dumps({"ok": True, "checks": run_preflight_check(videos[0])},
+                                        ensure_ascii=False).encode())
         if path == "/api/thumbnail-placeholder":
             ph = p.get("placeholder")
             if ph is not None:

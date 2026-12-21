@@ -238,6 +238,18 @@
                         <input type="checkbox" id="set-intro-card" checked class="rounded bg-slate-950 border-slate-700">
                         <span>Titelkarte am Anfang der Langversion (3 s)</span>
                     </label>
+                    <label class="block text-xs text-slate-200">
+                        <span class="block mb-1">Sprechername (Einblendung in den ersten Sekunden)</span>
+                        <input type="text" id="set-speaker-name" placeholder="z. B. Pastor Max Mustermann" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs">
+                    </label>
+                    <label class="flex items-center gap-2 text-xs text-slate-200">
+                        <input type="checkbox" id="set-speaker-lower-third" checked class="rounded bg-slate-950 border-slate-700">
+                        <span>Sprecher-Einblendung anzeigen (Name + Gemeinde, Sek. 4–10)</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs text-slate-200">
+                        <input type="checkbox" id="set-logo-corner" class="rounded bg-slate-950 border-slate-700">
+                        <span>Gemeinde-Logo dezent oben rechts einblenden</span>
+                    </label>
                 </div>
             </div>
                 </div>
@@ -344,6 +356,8 @@
                 <div class="space-y-3">
                     <select id="audio-language-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-slate-200"></select>
                     <input type="text" id="custom-tags-input" value="Merksatz, Punkt, Gedanke" placeholder="Analyse-Hinweise (nur für Erkennung)" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-slate-200">
+                    <button id="preflight-btn" onclick="runPreflight()" class="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-xl text-xs">🎙️ Aufnahme prüfen (Ton · Licht · Gesicht)</button>
+                    <div id="preflight-result" class="hidden text-xs space-y-1.5 bg-slate-950/60 border border-slate-800 rounded-xl p-3"></div>
                     <button id="start-analysis-btn" onclick="startSelectedMode()" disabled class="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-sm">Mit Agent starten</button>
                     <button id="manual-render-btn" onclick="runManualRender()" class="hidden w-full py-2.5 bg-purple-600 hover:bg-purple-500 text-white font-semibold rounded-xl text-xs">Videos &amp; Thumbnail jetzt rendern</button>
                 </div>
@@ -1613,6 +1627,33 @@
             document.getElementById('thumb-regen-status').textContent = 'Vorlage gespeichert – jetzt Platzhalter positionieren und Thumbnails neu erstellen.';
         }
 
+
+        function escapeHtml(text) {
+            return String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        async function runPreflight() {
+            const box = document.getElementById('preflight-result');
+            const btn = document.getElementById('preflight-btn');
+            box.classList.remove('hidden');
+            box.innerHTML = '<p class="text-slate-400">Aufnahme wird geprüft …</p>';
+            btn.disabled = true;
+            try {
+                await ensureVideoUploaded();
+                const data = await apiJson('/api/preflight', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sid: SID })
+                });
+                const icon = { ok: '✅', warn: '⚠️', info: 'ℹ️' };
+                box.innerHTML = '<p class="font-bold text-white">Aufnahme-Check</p>' + (data.checks || []).map(c =>
+                    `<p>${icon[c.status] || 'ℹ️'} <b>${escapeHtml(c.label)}:</b> <span class="text-slate-300">${escapeHtml(c.detail)}</span></p>`
+                ).join('');
+            } catch (e) {
+                box.innerHTML = '<p class="text-red-300">Check fehlgeschlagen – bitte zuerst ein Video wählen.</p>';
+            } finally { btn.disabled = false; }
+        }
+
         async function regenerateThumbnails(forceNewScene) {
             const status = document.getElementById('thumb-regen-status');
             status.textContent = forceNewScene ? 'Suche einladenden Sprecher-Moment …' : 'Thumbnails werden neu erstellt …';
@@ -2435,6 +2476,9 @@
                         verse_lower_thirds_enabled: document.getElementById('set-verse-lower-thirds').checked,
                         short_count: parseInt(document.getElementById('set-short-count').value, 10),
                         endcard_enabled: document.getElementById('set-endcard').checked,
+                        speaker_name: document.getElementById('set-speaker-name').value.trim(),
+                        speaker_lower_third_enabled: document.getElementById('set-speaker-lower-third').checked,
+                        logo_corner_enabled: document.getElementById('set-logo-corner').checked,
                         preview_first_enabled: document.getElementById('set-preview-first').checked,
                         intro_card_enabled: document.getElementById('set-intro-card').checked
                     })
@@ -2523,6 +2567,9 @@
                 document.getElementById('set-verse-lower-thirds').checked = st.verse_lower_thirds_enabled !== false;
                 document.getElementById('set-short-count').value = String(st.short_count || 3);
                 document.getElementById('set-endcard').checked = st.endcard_enabled !== false;
+                document.getElementById('set-speaker-name').value = st.speaker_name || '';
+                document.getElementById('set-speaker-lower-third').checked = st.speaker_lower_third_enabled !== false;
+                document.getElementById('set-logo-corner').checked = st.logo_corner_enabled === true;
                 document.getElementById('set-preview-first').checked = st.preview_first_enabled !== false;
                 document.getElementById('set-intro-card').checked = st.intro_card_enabled !== false;
                 updateModeUi(st.work_mode || 'agent');

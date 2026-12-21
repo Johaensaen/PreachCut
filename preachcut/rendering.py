@@ -614,6 +614,52 @@ def render_verse_lower_third(ref, text, out_path):
     return out_path
 
 
+def speaker_lower_third_overlay(session_dir, active_dur):
+    """Sprechername + Gemeinde als ruhige Einblendung in den ersten Sekunden."""
+    settings = get_settings()
+    name = str(settings.get("speaker_name") or "").strip()
+    if not name or not settings.get("speaker_lower_third_enabled", True) or active_dur < 14:
+        return None
+    from PIL import Image, ImageDraw
+    brand = get_brand()
+    accent_rgb = hex_to_rgb(brand.get("colors", {}).get("secondary"), (56, 189, 248))
+    church = str(brand.get("church_name") or "").strip()
+    img = Image.new("RGBA", (1920, 1080), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    name_font = load_pillow_font(52, bold=True)
+    sub_font = load_pillow_font(34, bold=False)
+    box_h = 150 if church else 104
+    x0, y1 = 90, 990
+    draw.rounded_rectangle((x0, y1 - box_h, x0 + 980, y1), radius=22, fill=(10, 15, 30, 205))
+    draw.rounded_rectangle((x0, y1 - box_h, x0 + 14, y1), radius=7, fill=accent_rgb + (255,))
+    draw.text((x0 + 44, y1 - box_h + 24), name[:42], fill=(248, 250, 252, 255), font=name_font)
+    if church:
+        draw.text((x0 + 44, y1 - box_h + 92), church[:52], fill=accent_rgb + (255,), font=sub_font)
+    png = Path(session_dir) / "lower_third_speaker.png"
+    img.save(str(png), format="PNG")
+    return (png, 4.0, 10.0)
+
+
+def logo_corner_overlay(session_dir, active_dur):
+    """Dezentes Gemeinde-Logo oben rechts, halbtransparent."""
+    if not get_settings().get("logo_corner_enabled", False):
+        return None
+    brand = get_brand()
+    logo_path = BASE / brand["logo_file"] if brand.get("logo_file") and (BASE / brand["logo_file"]).exists() else None
+    if not logo_path:
+        return None
+    from PIL import Image
+    img = Image.new("RGBA", (1920, 1080), (0, 0, 0, 0))
+    logo = Image.open(str(logo_path)).convert("RGBA")
+    logo.thumbnail((220, 110))
+    alpha = logo.getchannel("A").point(lambda a: int(a * 0.75))
+    logo.putalpha(alpha)
+    img.paste(logo, (1920 - logo.width - 48, 40), logo)
+    png = Path(session_dir) / "logo_corner.png"
+    img.save(str(png), format="PNG")
+    return (png, 0.5, max(1.0, active_dur - 0.5))
+
+
 def verse_lower_third_overlays(segments, session_dir, trim_start, active_dur):
     """Lower-Third-Overlays für erkannte Bibelstellen vorbereiten.
 
@@ -818,6 +864,11 @@ def render_long_video(src, out_main, trim_start, active_dur, job, ui_lang, start
     audio_filter = build_audio_filter(src, trim_start, active_dur, job=job)
     overlays = verse_lower_third_overlays(segments, session_dir, trim_start, active_dur) \
         if session_dir else []
+    if session_dir:
+        for extra in (speaker_lower_third_overlay(session_dir, active_dur),
+                      logo_corner_overlay(session_dir, active_dur)):
+            if extra:
+                overlays.append(extra)
     video_filter = long_video_filter(src, active_dur, preview=preview)
     overlay_inputs = []
     if overlays:

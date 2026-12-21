@@ -442,3 +442,108 @@ def extract_best_thumbnail(video_path, output_image_path, job=None):
         return True
     except Exception:
         return False
+
+
+def run_preflight_check(video_path):
+    """Aufnahme-Check vor dem Start: Ton, Licht, Gesicht, Format.
+
+    Stichproben statt Vollanalyse, damit es in Sekunden fertig ist.
+    Jeder Punkt: status ok/warn/info, verständlicher Text, konkreter Tipp.
+    """
+    import subprocess
+    import tempfile
+    from .rendering import get_ffmpeg, probe, probe_video_size
+    video_path = Path(video_path)
+    checks = []
+    duration = probe(video_path)
+    width, height = probe_video_size(video_path) or (0, 0)
+    if width and height:
+        ok = width >= 1280 and height >= 720
+        checks.append({"label": "Auflösung", "status": "ok" if ok else "warn",
+                       "detail": f"{width}×{height}" + ("" if ok else " – unter HD, auf YouTube wirkt das weich. Kamera wenn möglich auf 1080p stellen.")})
+    if duration:
+        checks.append({"label": "Dauer", "status": "info",
+                       "detail": f"{int(duration // 60)}:{int(duration % 60):02d} Min."})
+    ff = get_ffmpeg()
+    # Ton: Lautstärke-Stichprobe aus der Mitte
+    try:
+        start = max(0.0, duration * 0.4)
+        r = subprocess.run([ff, "-hide_banner", "-ss", str(start), "-t", "30", "-i", str(video_path),
+                            "-vn", "-af", "volumedetect", "-f", "null", "-"],
+                           capture_output=True, text=True, timeout=60)
+        mean = re.search(r"mean_volume:\s*(-?[\d.]+) dB", r.stderr)
+        peak = re.search(r"max_volume:\s*(-?[\d.]+) dB", r.stderr)
+        if mean:
+            mv, pv = float(mean.group(1)), float(peak.group(1)) if peak else -99
+            if pv > -0.5:
+                checks.append({"label": "Ton", "status": "warn",
+                               "detail": f"Fast übersteuert (Spitze {pv:.0f} dB). Mikrofon etwas weiter weg oder Pegel senken – Übersteuerung kann PreachCut nicht reparieren."})
+            elif mv < -32:
+                checks.append({"label": "Ton", "status": "warn",
+                               "detail": f"Sehr leise (Mittel {mv:.0f} dB). Mikrofon näher an den Sprecher – lauter machen geht, Rauschen wird dann aber mit lauter."})
+            else:
+                checks.append({"label": "Ton", "status": "ok",
+                               "detail": f"Guter Pegel (Mittel {mv:.0f} dB, Spitze {pv:.0f} dB)."})
+        else:
+            checks.append({"label": "Ton", "status": "warn", "detail": "Keine Tonspur gefunden oder stumm."})
+    except Exception:
+        checks.append({"label": "Ton", "status": "info", "detail": "Ton konnte nicht geprüft werden."})
+    # Bild: Helligkeit + Gesicht aus Stichproben
+    try:
+        from PIL import Image
+        brightness_values, face_hits, frames_seen = [], 0, 0
+        detector = None
+        try:
+            import cv2
+            import media_ai
+            model = media_ai.ensure_face_model(MODELS_DIR, allow_download=False)
+            if model and Path(model).exists():
+                detector = cv2.FaceDetectorYN.create(str(model), "", (640, 360), 0.5, 0.3, 5000)
+        except Exception:
+            detector = None
+        with tempfile.TemporaryDirectory() as tmp:
+            for i, frac in enumerate((0.15, 0.35, 0.55, 0.75)):
+                frame_path = Path(tmp) / f"f{i}.jpg"
+                subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-y",
+                                "-ss", str(max(0.0, duration * frac)), "-i", str(video_path),
+                                "-frames:v", "1", "-vf", "scale=640:-2", str(frame_path)],
+                               capture_output=True, timeout=30)
+                if not frame_path.exists():
+                    continue
+                frames_seen += 1
+                img = Image.open(frame_path).convert("L")
+                px = list(img.resize((80, 45)).getdata())
+                brightness_values.append(sum(px) / len(px))
+                if detector is not None:
+                    import cv2
+                    frame = cv2.imread(str(frame_path))
+                    fh, fw = frame.shape[:2]
+                    detector.setInputSize((fw, fh))
+                    _, faces = detector.detect(frame)
+                    if faces is not None and len(faces):
+                        face_hits += 1
+        if brightness_values:
+            avg = sum(brightness_values) / len(brightness_values)
+            if avg < 55:
+                checks.append({"label": "Licht", "status": "warn",
+                               "detail": "Bild wirkt dunkel. Licht von vorne aufs Gesicht (Fenster/Softbox vor statt hinter dem Sprecher) hilft am meisten."})
+            elif avg > 205:
+                checks.append({"label": "Licht", "status": "warn",
+                               "detail": "Bild wirkt sehr hell/ausgebrannt. Gegenlicht vermeiden, Belichtung etwas senken."})
+            else:
+                checks.append({"label": "Licht", "status": "ok", "detail": "Helligkeit in Ordnung."})
+        if detector is not None and frames_seen:
+            if face_hits >= max(1, frames_seen - 1):
+                checks.append({"label": "Gesicht", "status": "ok",
+                               "detail": "Sprecher ist in den Stichproben gut zu sehen."})
+            elif face_hits:
+                checks.append({"label": "Gesicht", "status": "warn",
+                               "detail": "Gesicht nur in einem Teil der Stichproben gefunden – Kameraausschnitt/Position prüfen, sonst leiden Shorts und Thumbnail."})
+            else:
+                checks.append({"label": "Gesicht", "status": "warn",
+                               "detail": "Kein Gesicht gefunden. Sprecher näher an die Kamera / besser ins Bild setzen."})
+    except Exception:
+        checks.append({"label": "Bild", "status": "info", "detail": "Bild konnte nicht geprüft werden."})
+    checks.append({"label": "Checkliste", "status": "info",
+                   "detail": "Mikrofon nah am Sprecher · Licht von vorne · Kamera auf Augenhöhe · ruhiger Hintergrund · Handy lautlos."})
+    return checks

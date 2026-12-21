@@ -81,6 +81,9 @@ DEFAULT_SETTINGS = {
     "endcard_enabled": True,
     "intro_card_enabled": True,
     "preview_first_enabled": True,
+    "speaker_name": "",
+    "speaker_lower_third_enabled": True,
+    "logo_corner_enabled": False,
     "notifications": {
         "email_enabled": False,
         "email_to": "",
