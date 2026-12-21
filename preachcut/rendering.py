@@ -397,6 +397,25 @@ def render_brand_short_overlay_image(part_label, verse_text, out_path):
     img.save(str(out_path), format="JPEG", quality=92)
 
 
+def _dedupe_label(label):
+    """„Lukas 24a Lukas 24a“ / „Tag: MerksTag: Merksatz“ auf einmal kürzen."""
+    text = " ".join(str(label or "").split())
+    if not text:
+        return ""
+    words = text.split()
+    half = len(words) // 2
+    if half and words[:half] == words[half:half * 2]:
+        return " ".join(words[:half])
+    # Verschmolzene Wiederholung, z. B. „Tag: MerksTag: Merksatz“
+    if ":" in text:
+        head, _, tail = text.partition(":")
+        tail = tail.strip()
+        if tail and head.strip().lower() in tail.lower() and len(tail) > len(head):
+            # „Tag: Merksatz“ aus dem zweiten Teil rekonstruieren
+            return f"{head.strip()}: {tail.split(':')[-1].strip()}" if ":" in tail else text
+    return text
+
+
 def render_short_verse_card(part_label, verse_text, out_path):
     """Vers als kleines, halbtransparentes Fenster (PNG mit Alpha).
 
@@ -411,10 +430,12 @@ def render_short_verse_card(part_label, verse_text, out_path):
     # Karte oben, Sprecher bleibt darunter sichtbar
     draw.rounded_rectangle((56, 150, 1024, 640), radius=36,
                            fill=(13, 20, 38, 215), outline=primary_rgb + (255,), width=4)
-    draw.text((110, 195), (part_label or "").strip(), fill=accent_rgb + (255,),
-              font=load_pillow_font(48, bold=True))
-    draw.line((110, 272, 970, 272), fill=primary_rgb + (255,), width=3)
-    y = 305
+    title = _dedupe_label(part_label)
+    if title:
+        draw.text((110, 195), title, fill=accent_rgb + (255,),
+                  font=load_pillow_font(48, bold=True))
+        draw.line((110, 272, 970, 272), fill=primary_rgb + (255,), width=3)
+    y = 305 if title else 205
     for line in wrap_text_lines(draw, verse_text or "", load_pillow_font(46), 860, max_lines=5):
         draw.text((110, y), line, fill=(248, 250, 252, 255), font=load_pillow_font(46))
         y += 62
@@ -453,7 +474,15 @@ def cutout_speaker(speaker_img):
         alpha_img = alpha_img.filter(ImageFilter.GaussianBlur(1.2))
         out = img.convert("RGBA")
         out.putalpha(alpha_img)
-        return out
+        # Sticker-Rand: weißer Saum verdeckt fransige Freistell-Kanten
+        # und lässt die Person wie einen Aufkleber wirken.
+        border_w = max(4, int(min(img.size) * 0.012))
+        grown = alpha_img.filter(ImageFilter.MaxFilter(border_w * 2 + 1))
+        grown = grown.filter(ImageFilter.GaussianBlur(1.0))
+        sticker = Image.new("RGBA", img.size, (255, 255, 255, 0))
+        sticker.putalpha(grown)
+        sticker.alpha_composite(out)
+        return sticker
     except Exception:
         return None
 
@@ -1023,7 +1052,7 @@ def render_short_clip(src, d, out_short, chosen_cand, total_dur, job, ui_lang, s
     audio_args = (["-af", audio_filter] if audio_filter else []) + audio_encode_args(profile)
     hook_title = ""
     if chosen_cand:
-        hook_title = chosen_cand.get("title") or chosen_cand.get("label") or ""
+        hook_title = ""  # kein Short-Titel im Bild (steht in der Beschreibung)
     captions_ass = build_short_captions_ass(d, clip_start, clip_dur, hook_title=hook_title)
     captions_filter = _subtitles_filter(captions_ass) if captions_ass else ""
     if chosen_cand and chosen_cand.get("use_brand_overlay"):
