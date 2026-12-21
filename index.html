@@ -175,11 +175,11 @@
 
     <div id="speaker-panel" style="z-index:9998" class="hidden fixed inset-0 bg-black/75 flex items-center justify-center p-4 sm:p-10" role="dialog" aria-modal="true">
         <div class="glass-panel rounded-2xl border border-indigo-500/30 w-full max-w-md max-h-[88vh] flex flex-col overflow-hidden shadow-2xl">
-            <div class="px-6 py-5 border-b border-slate-800">
+            <div class="px-8 py-6 border-b border-slate-800">
                 <h2 class="text-lg font-bold text-white">🎙️ Wer predigt hier?</h2>
                 <p id="speaker-hint" class="text-xs text-slate-400 mt-1">Profil wählen oder neue Person anlegen – so wächst die Erkennung mit der Zeit.</p>
             </div>
-            <div class="px-6 py-5 space-y-4 overflow-y-auto">
+            <div class="px-8 py-6 space-y-4 overflow-y-auto">
                 <img id="speaker-face" class="hidden w-36 h-36 object-cover rounded-2xl mx-auto border border-slate-700" alt="Erkannte Person">
                 <div id="speaker-matches" class="space-y-2"></div>
                 <div class="border-t border-slate-800 pt-4 space-y-2">
@@ -191,7 +191,7 @@
                     <p class="text-[11px] text-slate-500">Das erkannte Bild wird gleich als Backup-Bild im Profil gespeichert.</p>
                 </div>
             </div>
-            <div class="px-6 py-4 border-t border-slate-800 flex justify-end">
+            <div class="px-8 py-5 border-t border-slate-800 flex justify-end">
                 <button type="button" onclick="closeSpeakerDialog()" class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl">Überspringen</button>
             </div>
         </div>
@@ -2093,7 +2093,7 @@
                 if (!(data.matches || []).length) {
                     box.innerHTML = '<p class="text-xs text-slate-400">Noch keine Profile – lege unten die erste Person an.</p>';
                 }
-                document.getElementById('speaker-panel').classList.remove('hidden');
+                if (!jobRunning && !startInFlight) document.getElementById('speaker-panel').classList.remove('hidden');
             } catch (e) { /* Sprecher-Abfrage ist optional */ }
         }
         function closeSpeakerDialog() {

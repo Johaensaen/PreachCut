@@ -320,6 +320,9 @@ def analyze(p):
 
 def render_short_only_job(p):
     sid, job, d, ui_lang = p["sid"], JOBS[p["jid"]], WORK / p["sid"], p.get("ui_lang", "de")
+    from .debuglog import reset as _debug_reset, log as _dlog
+    _debug_reset(sid)
+    _dlog("Agentenlauf gestartet")
     plan = load_session_plan(sid)
     try:
         src = next(d.glob("video.*"))
@@ -541,7 +544,8 @@ def _run_subjob(parent_job, sub_jid, fn, payload, start_pct, end_pct):
     try:
         fn(payload)
     finally:
-        print(f"[Zeit] {fn.__name__}: {time.time() - _t0:.1f}s", flush=True)
+        from .debuglog import log as _dlog
+        _dlog(f"Stufe {fn.__name__}: {time.time() - _t0:.1f}s")
         stop_sync.set()
         sync_thread.join(timeout=1.0)
 

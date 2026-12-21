@@ -283,6 +283,13 @@ def run_ffmpeg_with_logging(cmd, job, desc, start_pct, end_pct, total_duration=N
     if job.get("state") == "cancelled":
         raise InterruptedError("Cancelled")
     job["msg"], job["pct"] = desc, start_pct
+    import time as _time
+    from .debuglog import log as _dlog
+    _t0 = _time.time()
+    _enc = ""
+    if "-c:v" in cmd:
+        _enc = cmd[cmd.index("-c:v") + 1]
+    _dlog(f"FFmpeg START {desc} | Encoder {_enc or '-'} | Ziel {Path(str(cmd[-1])).name}")
     process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     for line in process.stdout:
         if job.get("state") == "cancelled":
@@ -293,6 +300,7 @@ def run_ffmpeg_with_logging(cmd, job, desc, start_pct, end_pct, total_duration=N
             cur_sec = int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3])
             job["pct"] = start_pct + int((end_pct - start_pct) * min(1.0, cur_sec / total_duration))
     ret = process.wait()
+    _dlog(f"FFmpeg ENDE  {desc} | {_time.time() - _t0:.1f}s | Code {ret}")
     if ret != 0:
         raise RuntimeError(f"{desc} failed with exit code {ret}")
     job["pct"] = end_pct
