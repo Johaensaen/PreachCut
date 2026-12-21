@@ -523,3 +523,33 @@ html[data-theme="light"] .settings-tab-sub { color: #94a3b8; }
 @media (max-width: 640px) {
     header .max-w-7xl { flex-wrap: wrap; height: auto; padding-top: .5rem; padding-bottom: .5rem; }
 }
+
+/* ---------- Ergebnis-/Review-Seite: kompakt statt riesig ----------
+   Shorts und Thumbnails immer nebeneinander (auch am Handy), damit man
+   vergleichen kann, ohne endlos zu scrollen. */
+.review-section-title {
+    font-size: .95rem; font-weight: 800; color: inherit;
+    padding-top: .75rem; border-top: 1px solid rgba(148,163,184,.25);
+}
+.review-section-title span { font-size: .72rem; font-weight: 600; opacity: .6; margin-left: .35rem; }
+.review-shorts-grid {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem;
+}
+.review-short-video {
+    width: 100%; aspect-ratio: 9 / 16; max-height: 420px;
+    object-fit: contain; background: #000; border-radius: .75rem;
+    border: 1px solid rgba(148,163,184,.3);
+}
+.review-thumb-grid {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .85rem;
+}
+.review-thumb-img {
+    width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: .5rem;
+}
+@media (max-width: 640px) {
+    .review-shorts-grid, .review-thumb-grid { gap: .5rem; }
+    .review-short-video { max-height: 300px; }
+}
+/* Langversion-Vorschau nicht höher als nötig */
+#agent-preview-long-video { max-height: 380px; width: 100%; object-fit: contain; background: #000; }
+#agent-preview-short-video { max-height: 380px; width: auto; max-width: 100%; margin-inline: auto; display: block; background: #000; }

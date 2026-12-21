@@ -535,18 +535,18 @@
             </div>
 
             <div class="space-y-2">
-                <h3 class="text-xs font-bold uppercase text-slate-300">9:16 Short-Kandidaten &amp; Gemeinde-Layer</h3>
+                <h3 class="review-section-title">🎯 Short-Kandidaten <span>warum diese Stellen gewählt wurden</span></h3>
                 <div id="short-candidates-list" class="space-y-2"></div>
             </div>
 
             <div id="rendered-shorts-wrap" class="space-y-2 hidden">
-                <h3 class="text-xs font-bold uppercase text-slate-300">Fertige Shorts (beste zuerst)</h3>
-                <div id="rendered-shorts-list" class="grid grid-cols-1 sm:grid-cols-3 gap-4"></div>
+                <h3 class="review-section-title">📱 Fertige Shorts <span>beste zuerst · nebeneinander vergleichen</span></h3>
+                <div id="rendered-shorts-list" class="review-shorts-grid"></div>
             </div>
 
             <div id="thumbnail-variants-wrap" class="space-y-2 hidden">
-                <h3 class="text-xs font-bold uppercase text-slate-300">Thumbnail-Varianten (anklicken zum Auswählen)</h3>
-                <div id="thumbnail-variants-list" class="grid grid-cols-1 sm:grid-cols-3 gap-4"></div>
+                <h3 class="review-section-title">🖼️ Thumbnail-Varianten <span>anklicken zum Auswählen</span></h3>
+                <div id="thumbnail-variants-list" class="review-thumb-grid"></div>
             </div>
 
             <div class="border border-slate-800 rounded-2xl p-4 space-y-3">
@@ -583,7 +583,7 @@
             </div>
 
             <div id="qc-report-wrap" class="space-y-2 hidden">
-                <h3 class="text-xs font-bold uppercase text-slate-300">Qualitäts-Check vor dem Upload</h3>
+                <h3 class="review-section-title">✅ Qualitäts-Check <span>vor dem Upload</span></h3>
                 <div id="qc-report-list" class="space-y-1.5"></div>
                 <div class="flex flex-wrap items-center gap-3 pt-1">
                     <button type="button" id="save-elements-btn" onclick="saveCurrentElements()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">🗂️ Elemente dieses Laufs speichern</button>
@@ -1171,7 +1171,7 @@
                 const img = document.createElement('img');
                 img.src = `/output/${proposal.preview}?inline=1&t=${Date.now()}`;
                 img.alt = proposal.label;
-                img.className = 'w-full rounded-lg object-cover';
+                img.className = 'review-thumb-img';
                 const title = document.createElement('p');
                 title.className = 'text-xs font-bold text-white';
                 title.textContent = proposal.label;
@@ -1678,7 +1678,7 @@
                 title.textContent = `Short ${i + 1}: ${sh.label || 'Highlight'}${sh.duration_sec ? ` · ${sh.duration_sec}s` : ''}`;
                 const video = document.createElement('video');
                 video.controls = true;
-                video.className = 'w-full rounded-xl bg-black border border-slate-800 max-h-72';
+                video.className = 'review-short-video';
                 video.src = `/output/${sh.file}?t=${Date.now()}`;
                 const meta = document.createElement('p');
                 meta.className = 'text-[11px] text-slate-400';
