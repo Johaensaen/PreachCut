@@ -39,6 +39,7 @@ from .rendering import (
     probe,
     render_brand_short_overlay_image,
     INTRO_CARD_DURATION,
+    normalize_mp4_container,
     render_long_video,
     render_short_clip,
     write_srt_subtitles,
@@ -140,6 +141,8 @@ def generate_custom_thumbnail_job(p):
     try:
         job["msg"], job["pct"] = get_msg(ui_lang, "thumb_building"), 15
         best_scene = OUT / "Sermon_Thumbnail_Best_Scene.jpg"
+        if p.get("force_new_scene"):
+            best_scene.unlink(missing_ok=True)
         if not best_scene.exists():
             v_files = list(d.glob("video.*"))
             if v_files:
@@ -339,12 +342,23 @@ def process(p):
         trim_end = min(total_dur, float(p["trim_end"])) if p.get("trim_end") is not None else total_dur
         active_dur = max(1.0, trim_end - trim_start)
         OUT.mkdir(parents=True, exist_ok=True)
-        out_main, out_short, out_thumb = OUT / "Sermon_Longversion_16x9.mp4", OUT / "Sermon_Highlight_Short_9x16.mp4", OUT / "Sermon_Thumbnail_Best_Scene.jpg"
+        # Vorschau zuerst: gleiche Schnitte/Einblendungen, aber 480p/540x960
+        # und schnellster Encode. Erst nach der Review wird final gerendert –
+        # so wird keine Rechenzeit für ein Ergebnis verbrannt, das der Nutzer
+        # ohnehin noch ändern möchte.
+        preview = bool(p.get("preview", False))
+        suffix = "_Vorschau" if preview else ""
+        out_main = OUT / f"Sermon_Longversion_16x9{suffix}.mp4"
+        out_short = OUT / f"Sermon_Highlight_Short_9x16{suffix}.mp4"
+        out_thumb = OUT / "Sermon_Thumbnail_Best_Scene.jpg"
+        if preview:
+            job["msg"] = "Schnelle Vorschau wird gerendert (480p) …"
         intro_title = (plan.get("youtube") or {}).get("title") or derive_topic_from_segments(
             plan.get("segments"), church_name=get_brand().get("church_name") or "Predigt")
         intro_offset = INTRO_CARD_DURATION if get_settings().get("intro_card_enabled", True) else 0.0
         render_long_video(src, out_main, trim_start, active_dur, job, ui_lang, 10, 74,
-                          segments=plan.get("segments"), session_dir=d, intro_title=intro_title)
+                          segments=plan.get("segments"), session_dir=d, intro_title=intro_title,
+                          preview=preview)
         srt_path = write_srt_subtitles(d, OUT / "Sermon_Untertitel.srt", trim_start, active_dur,
                                        time_offset=intro_offset)
         candidates = plan.get("short_candidates") or []
@@ -358,7 +372,7 @@ def process(p):
         picked = pick_distinct_shorts(candidates, count=short_count)
         rendered_shorts = []
         if not picked:
-            render_short_clip(src, d, out_short, None, total_dur, job, ui_lang, 76, 92)
+            render_short_clip(src, d, out_short, None, total_dur, job, ui_lang, 76, 92, preview=preview)
             rendered_shorts.append({"file": out_short.name, "label": "Highlight",
                                     "start_sec": None, "end_sec": None, "score": None,
                                     "score_reasons": []})
@@ -367,9 +381,9 @@ def process(p):
             for idx, cand in enumerate(picked):
                 start_pct = 76 + int(span * idx)
                 end_pct = 76 + int(span * (idx + 1))
-                out_i = OUT / f"Sermon_Short_{idx + 1}_9x16.mp4"
+                out_i = OUT / f"Sermon_Short_{idx + 1}_9x16{suffix}.mp4"
                 job["msg"] = f"Rendere Short {idx + 1} von {len(picked)}: {cand.get('label') or 'Highlight'}"
-                render_short_clip(src, d, out_i, cand, total_dur, job, ui_lang, start_pct, end_pct)
+                render_short_clip(src, d, out_i, cand, total_dur, job, ui_lang, start_pct, end_pct, preview=preview)
                 if idx == 0:
                     shutil.copy(str(out_i), str(out_short))
                 rendered_shorts.append({
@@ -381,17 +395,29 @@ def process(p):
                     "score": cand.get("score"),
                     "score_reasons": cand.get("score_reasons") or [],
                 })
+        # Container normalisieren, damit Browser Dauer/Vorschau korrekt zeigen
+        job["msg"] = "Videos werden für die Vorschau vorbereitet …"
+        for rendered in [out_main, out_short] + [OUT / r["file"] for r in rendered_shorts]:
+            if rendered.exists():
+                normalize_mp4_container(rendered)
         plan["rendered_shorts"] = rendered_shorts
+        plan["preview_render"] = preview
+        plan["preview_files"] = {"long": out_main.name, "short": out_short.name} if preview else None
         has_thumb = extract_best_thumbnail(src, out_thumb, job=job)
         plan["subtitles"] = srt_path.name if srt_path else None
-        job["msg"] = "Qualitäts-Check läuft …"
-        plan["qc_report"] = build_qc_report(plan, job=job)
+        if preview:
+            # QC erst am finalen Render – 480p würde sonst zu Recht warnen.
+            plan["qc_report"] = []
+        else:
+            job["msg"] = "Qualitäts-Check läuft …"
+            plan["qc_report"] = build_qc_report(plan, job=job)
         save_session_plan(sid, plan)
         files = [out_main.name, out_short.name] + [r["file"] for r in rendered_shorts] \
             + ([srt_path.name] if srt_path else [])
         job.update(state="done", pct=100, msg=get_msg(ui_lang, "done"), files=files,
                    subtitles=srt_path.name if srt_path else None,
-                   thumbnail=out_thumb.name if has_thumb else None)
+                   thumbnail=out_thumb.name if has_thumb else None,
+                   session_plan=plan)
     except Exception as e:
         if job.get("state") != "cancelled":
             _mark_job_error(job, "Rendering (Langversion + Short)")
@@ -525,7 +551,8 @@ def run_agent_workflow_job(p):
                 job,
                 p["jid"] + "_r",
                 process,
-                {"sid": sid, "jid": p["jid"] + "_r", "ui_lang": ui_lang, "trim_start": plan["trim"]["start_sec"], "trim_end": plan["trim"]["end_sec"]},
+                {"sid": sid, "jid": p["jid"] + "_r", "ui_lang": ui_lang, "trim_start": plan["trim"]["start_sec"], "trim_end": plan["trim"]["end_sec"],
+                 "preview": bool(settings.get("preview_first_enabled", True))},
                 45, 88
             )
         plan = load_session_plan(sid)
@@ -537,8 +564,12 @@ def run_agent_workflow_job(p):
             90, 98
         )
         plan = load_session_plan(sid)
-        job["msg"] = "Qualitäts-Check läuft …"
-        plan["qc_report"] = build_qc_report(plan, job=job)
+        if plan.get("preview_render"):
+            plan["qc_report"] = []
+            job["msg"] = "Vorschau fertig – bitte prüfen, dann final rendern."
+        else:
+            job["msg"] = "Qualitäts-Check läuft …"
+            plan["qc_report"] = build_qc_report(plan, job=job)
         save_session_plan(sid, plan)
         send_completion_email(f"PreachCut fertig: {plan['youtube']['title']}", f"Session {sid} abgeschlossen.")
         job.update(state="done", pct=100, msg=get_msg(ui_lang, "agent_done"), session_plan=plan, pause_for_checkpoints=bool(pause_for_checkpoints))

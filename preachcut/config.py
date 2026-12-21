@@ -45,6 +45,7 @@ DEFAULT_BRAND = {
     "logo_file": "",
     "verse_template_file": "",
     "thumbnail_template_file": "",
+    "thumbnail_placeholder": None,
     "colors": {
         "primary": "#4F46E5",
         "secondary": "#0EA5E9",
@@ -79,6 +80,7 @@ DEFAULT_SETTINGS = {
     "short_count": 3,
     "endcard_enabled": True,
     "intro_card_enabled": True,
+    "preview_first_enabled": True,
     "notifications": {
         "email_enabled": False,
         "email_to": "",

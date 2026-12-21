@@ -10,6 +10,7 @@ from .config import (
     SLIDE_DIAG_REPORT_FILE,
     SLIDE_FEEDBACK_FILE,
     SLIDE_FINGERPRINTS_FILE,
+    MODELS_DIR,
     SLIDE_MODEL_FILE,
     load_json_safe,
 )
@@ -315,7 +316,55 @@ def find_overlapping_shorts(plan, start_sec, end_sec):
     return affected
 
 
+def _score_thumbnail_face(face, frame_w, frame_h):
+    """Gesicht fürs Thumbnail bewerten: einladend statt nur scharf.
+
+    YuNet liefert Box + Landmarks (Augen, Nase, Mundwinkel) + Confidence.
+    Belohnt: großes, gut sichtbares Gesicht, Kopf oben (Augen-Mund-Abstand
+    groß im Verhältnis zur Gesichtshöhe), breiter/hochgezogener Mund
+    (Lächeln). Bestraft: Kopf unten (Gesicht wirkt verkürzt, Augen-Mund
+    eng), winziges oder angeschnittenes Gesicht. Leichte Seitenansicht
+    ist ausdrücklich okay – direkt in die Kamera ist nicht nötig.
+    """
+    x, y, w, h = [float(v) for v in face[:4]]
+    if w < 30 or h < 30:
+        return -1.0
+    conf = float(face[14]) if len(face) > 14 else 0.5
+    eye_r, eye_l = face[4:6], face[6:8]
+    nose = face[8:10]
+    mouth_r, mouth_l = face[10:12], face[12:14]
+    eye_y = (float(eye_r[1]) + float(eye_l[1])) / 2
+    mouth_y = (float(mouth_r[1]) + float(mouth_l[1])) / 2
+    mouth_w = abs(float(mouth_l[0]) - float(mouth_r[0]))
+    # Kopf oben: Augen-Mund-Strecke ist ein großer Teil der Gesichtshöhe.
+    # Schaut die Person nach unten, verkürzt sich diese Strecke deutlich.
+    head_up = (mouth_y - eye_y) / max(1.0, h)
+    # Lächeln: breiter Mund, Mundwinkel eher oben (nahe an der Nase).
+    smile_w = mouth_w / max(1.0, w)
+    corner_lift = (float(nose[1]) - mouth_y) / max(1.0, h)
+    size_score = min(1.0, (w * h) / max(1.0, frame_w * frame_h) * 14)
+    # Gesicht darf nicht am Rand kleben/angeschnitten sein
+    cx, cy = (x + w / 2) / frame_w, (y + h / 2) / frame_h
+    edge = 1.0 - min(0.6, abs(cx - 0.5) + abs(cy - 0.42))
+    score = (
+        conf * 30
+        + size_score * 18
+        + max(0.0, min(1.0, (head_up - 0.28) / 0.30)) * 30
+        + max(0.0, min(1.0, (smile_w - 0.30) / 0.35)) * 16
+        + max(0.0, min(1.0, (corner_lift + 0.28) / 0.30)) * 8
+        + edge * 8
+    )
+    return score
+
+
 def extract_best_thumbnail(video_path, output_image_path, job=None):
+    """Einladenden Sprecher-Ausschnitt fürs Thumbnail finden.
+
+    Früher gewann fast nur die Schärfe – so landete gern ein Moment im
+    Thumbnail, in dem die Person nach unten schaut. Jetzt werden viele
+    Stellen geprüft und Gesichtsausdruck/Kopfhaltung bewertet; gespeichert
+    wird ein Ausschnitt um die Person (Kopf + Schultern), kein Vollbild.
+    """
     try:
         import cv2
         cap = cv2.VideoCapture(str(video_path))
@@ -326,10 +375,21 @@ def extract_best_thumbnail(video_path, output_image_path, job=None):
         if total_frames <= 0 or width <= 0:
             cap.release()
             return False
+        detector = None
+        try:
+            import media_ai
+            model = media_ai.ensure_face_model(MODELS_DIR, allow_download=False)
+            if model and Path(model).exists():
+                detector = cv2.FaceDetectorYN.create(str(model), "", (640, 360), 0.5, 0.3, 5000)
+        except Exception:
+            detector = None
         face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-        start_f, end_f = int(total_frames * 0.08), int(total_frames * 0.92)
-        step = max(1, (end_f - start_f) // 35)
-        best_score, best_frame, fallback_frame = -1.0, None, None
+        start_f, end_f = int(total_frames * 0.05), int(total_frames * 0.95)
+        # Viele Kandidaten: Der einladende Moment ist selten der erste.
+        step = max(1, (end_f - start_f) // 140)
+        best_score, best_frame, best_face, fallback_frame = -1.0, None, None, None
+        scale = 640.0 / width
+        small_h = max(1, int(height * scale))
         for idx, frame_no in enumerate(range(start_f, end_f, step)):
             if job and job.get("state") == "cancelled":
                 cap.release()
@@ -338,20 +398,47 @@ def extract_best_thumbnail(video_path, output_image_path, job=None):
             ret, frame = cap.read()
             if not ret or frame is None:
                 continue
-            if fallback_frame is None and idx == 15:
+            if fallback_frame is None and idx == 30:
                 fallback_frame = frame.copy()
-            small = cv2.resize(frame, (640, max(1, int(height * (640.0 / width)))))
+            small = cv2.resize(frame, (640, small_h))
             gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
-            sharpness = cv2.Laplacian(gray, cv2.CV_64F).var()
-            faces = face_cascade.detectMultiScale(gray, 1.15, 5, minSize=(40, 40))
-            score = sharpness * (1.5 if len(faces) > 0 else 0.5)
+            sharpness = min(20.0, math.log1p(cv2.Laplacian(gray, cv2.CV_64F).var()))
+            brightness = float(gray.mean())
+            light_score = max(0.0, 10.0 - abs(brightness - 125.0) / 14.0)
+            face_score, face_box = -1.0, None
+            if detector is not None:
+                detector.setInputSize((640, small_h))
+                _, faces = detector.detect(small)
+                for face in (faces if faces is not None else []):
+                    sc = _score_thumbnail_face(face, 640, small_h)
+                    if sc > face_score:
+                        face_score, face_box = sc, [float(v) / scale for v in face[:4]]
+            if face_box is None:
+                faces = face_cascade.detectMultiScale(gray, 1.15, 5, minSize=(40, 40))
+                if len(faces):
+                    fx, fy, fw, fh = max(faces, key=lambda f: f[2] * f[3])
+                    face_score = 35.0 + min(20.0, fw * fh / (640 * small_h) * 300)
+                    face_box = [fx / scale, fy / scale, fw / scale, fh / scale]
+            if face_box is None:
+                continue  # ohne sichtbares Gesicht kein Thumbnail-Moment
+            score = face_score + sharpness + light_score
             if score > best_score:
-                best_score, best_frame = score, frame.copy()
+                best_score, best_frame, best_face = score, frame.copy(), face_box
         cap.release()
         chosen = best_frame if best_frame is not None else fallback_frame
-        if chosen is not None:
-            cv2.imwrite(str(output_image_path), chosen, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
-            return True
-        return False
+        if chosen is None:
+            return False
+        if best_face is not None:
+            # Ausschnitt um die Person: Kopf mit Luft oben, Schultern unten,
+            # ungefähr hochformatig für die Thumbnail-Layouts.
+            fx, fy, fw, fh = best_face
+            cx, cy = fx + fw / 2, fy + fh / 2
+            crop_h = min(height, fh * 3.4)
+            crop_w = min(width, crop_h * 0.92)
+            x0 = int(max(0, min(width - crop_w, cx - crop_w / 2)))
+            y0 = int(max(0, min(height - crop_h, cy - crop_h * 0.34)))
+            chosen = chosen[y0:int(y0 + crop_h), x0:int(x0 + crop_w)]
+        cv2.imwrite(str(output_image_path), chosen, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
+        return True
     except Exception:
         return False

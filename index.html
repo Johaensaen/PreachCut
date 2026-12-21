@@ -8,6 +8,16 @@
     <link rel="stylesheet" href="/static/tailwind.css">
     <link rel="stylesheet" href="/static/vendor/fontawesome.min.css">
     <link rel="stylesheet" href="/static/app.css">
+    <script>
+        (function () {
+            try {
+                var saved = localStorage.getItem('preachcut-theme');
+                var theme = saved || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+                document.documentElement.dataset.theme = theme;
+                document.documentElement.classList.toggle('dark', theme === 'dark');
+            } catch (e) { document.documentElement.dataset.theme = 'dark'; }
+        })();
+    </script>
 </head>
 <body class="min-h-screen flex flex-col justify-between">
 
@@ -34,6 +44,10 @@
                     <i class="fa-solid fa-qrcode"></i>
                     <span>Handy-QR</span>
                 </button>
+                <button id="theme-toggle-btn" onclick="toggleTheme()" title="Hell/Dunkel wechseln" aria-label="Hell/Dunkel wechseln" class="px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900/80 hover:bg-slate-800 text-xs font-semibold text-amber-300 flex items-center gap-1.5">
+                    <i id="theme-toggle-icon" class="fa-solid fa-sun"></i>
+                    <span id="theme-toggle-label">Hell</span>
+                </button>
                 <button onclick="openSettingsDrawer()" class="px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900/80 hover:bg-slate-800 text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                     <i class="fa-solid fa-sliders text-indigo-400"></i>
                     <span>Einstellungen</span>
@@ -54,10 +68,13 @@
             </div>
             <p id="qr-url-text" class="text-xs font-mono text-center text-sky-300 break-all"></p>
             <div id="qr-status-badge" class="hidden text-xs rounded-xl p-3 border leading-relaxed"></div>
-            <label class="flex items-center justify-between gap-3 bg-slate-900/90 border border-slate-700 rounded-xl p-3 cursor-pointer">
+            <label id="qr-lan-label" class="flex items-center justify-between gap-3 bg-slate-900/90 border border-slate-700 rounded-xl p-3 cursor-pointer">
                 <span class="text-xs font-semibold text-slate-200">Zugriff im Heimnetz (WLAN) erlauben</span>
                 <input type="checkbox" id="qr-lan-toggle" onchange="toggleLanAccess(this.checked)" class="rounded text-indigo-600">
             </label>
+            <p id="qr-job-hint" class="hidden text-[11px] text-sky-200 bg-sky-500/10 border border-sky-500/30 rounded-xl p-3 leading-relaxed">
+                Ein Lauf ist gerade aktiv: Der Heimnetz-Schalter ist deshalb gesperrt, damit kein Neustart den Job abbricht. Den QR-Code kannst du trotzdem anzeigen – wenn der Heimnetz-Zugriff schon vor dem Start aktiv war, siehst du den Fortschritt am Handy.
+            </p>
             <p class="text-[11px] text-amber-200/90 leading-relaxed">
                 Hinweis: Nur im vertrauenswürdigen Heimnetz aktivieren (siehe <code>SECURITY.md</code>). Nach dem Umschalten <code>Start.bat</code> / <code>Start.command</code> einmal neu starten, damit der Server auf <code>0.0.0.0</code> bindet.
             </p>
@@ -92,13 +109,28 @@
         </div>
     </div>
 
-    <!-- Einstellungen (inkl. Logo, Bibelvers- & Thumbnail-Vorlagen) -->
-    <section id="settings-panel" class="hidden max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 w-full scroll-anchor">
-        <div class="glass-panel rounded-2xl p-6 border border-indigo-500/30 space-y-5">
-            <div class="flex items-center justify-between">
-                <h2 class="text-lg font-bold text-white">Einstellungen, Branding & Vorlagen</h2>
-                <button onclick="document.getElementById('settings-panel').classList.add('hidden')" class="text-xs text-slate-400 hover:text-white">Schließen</button>
+    <!-- Einstellungen als Dialog mit Bereichen (Tabs) -->
+    <div id="settings-panel" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="settings-title" onclick="if (event.target === this) closeSettingsDialog()">
+        <div class="settings-dialog glass-panel rounded-2xl border border-indigo-500/30 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
+            <div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-800">
+                <div>
+                    <h2 id="settings-title" class="text-lg font-bold text-white">⚙️ Einstellungen</h2>
+                    <p class="text-[11px] text-slate-400">Links Bereich wählen, rechts einstellen – gespeichert wird unten rechts.</p>
+                </div>
+                <button type="button" onclick="closeSettingsDialog()" class="text-slate-400 hover:text-white text-lg leading-none" aria-label="Einstellungen schließen"><i class="fa-solid fa-xmark"></i></button>
             </div>
+            <div class="settings-dialog-body flex-1 min-h-0">
+                <nav class="settings-nav" aria-label="Einstellungsbereiche">
+                    <button type="button" class="settings-tab" data-tab="branding" onclick="switchSettingsTab('branding')"><span class="settings-tab-icon">✨</span><span><span class="settings-tab-title">Branding</span><span class="settings-tab-sub">Farben, Logo & Gemeinde erkennen</span></span></button>
+                    <button type="button" class="settings-tab" data-tab="library" onclick="switchSettingsTab('library')"><span class="settings-tab-icon">🗂️</span><span><span class="settings-tab-title">Bibliothek & Vorlagen</span><span class="settings-tab-sub">Gespeicherte Elemente und eigene Dateien</span></span></button>
+                    <button type="button" class="settings-tab" data-tab="video" onclick="switchSettingsTab('video')"><span class="settings-tab-icon">🎬</span><span><span class="settings-tab-title">Video & Ton</span><span class="settings-tab-sub">Qualität, Schnitt, Shorts, Vorschau</span></span></button>
+                    <button type="button" class="settings-tab" data-tab="ki" onclick="switchSettingsTab('ki')"><span class="settings-tab-icon">🤖</span><span><span class="settings-tab-title">KI & Offline</span><span class="settings-tab-sub">Modelle und lokales Verhalten</span></span></button>
+                    <button type="button" class="settings-tab" data-tab="general" onclick="switchSettingsTab('general')"><span class="settings-tab-icon">⚙️</span><span><span class="settings-tab-title">Allgemein</span><span class="settings-tab-sub">Oberfläche und Verhalten</span></span></button>
+                </nav>
+                <div class="settings-content">
+                <div class="settings-tab-panel" data-panel="branding">
+                    <h3 class="text-base font-bold text-white">✨ Branding</h3>
+                    <p class="text-xs text-slate-400 mb-4">So erkennt PreachCut Farben, Name und Logo deiner Gemeinde.</p>
             <div class="border border-indigo-500/30 bg-indigo-500/5 rounded-2xl p-4 space-y-3">
                 <div>
                     <h3 class="text-sm font-bold text-white">✨ Branding-Assistent</h3>
@@ -124,6 +156,10 @@
                 </div>
                 <div id="brand-proposals" class="grid grid-cols-1 sm:grid-cols-3 gap-4"></div>
             </div>
+                </div>
+                <div class="settings-tab-panel" data-panel="library">
+                    <h3 class="text-base font-bold text-white">🗂️ Bibliothek & Vorlagen</h3>
+                    <p class="text-xs text-slate-400 mb-4">Gespeicherte Elemente wiederverwenden oder eigene Dateien hochladen.</p>
             <div class="border border-slate-800 rounded-2xl p-4 space-y-3">
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -153,26 +189,12 @@
                     <p id="brand-thumb-status" class="text-[11px] text-slate-400 mt-1"></p>
                 </div>
             </div>
-            <div class="border-t border-slate-800 pt-4 space-y-2">
-                <h3 class="text-xs font-bold uppercase text-slate-400">Lokale KI &amp; Offline-Verhalten</h3>
-                <div class="flex flex-wrap gap-4">
-                    <label class="flex items-center gap-2 text-xs text-slate-200">
-                        <input type="checkbox" id="set-ai-highlights" checked class="rounded bg-slate-950 border-slate-700">
-                        <span>KI-Highlight-Vorschläge (Qwen2 lokal)</span>
-                    </label>
-                    <label class="flex items-center gap-2 text-xs text-slate-200">
-                        <input type="checkbox" id="set-face-tracking" checked class="rounded bg-slate-950 border-slate-700">
-                        <span>Sprecher-Gesichtstracking im 9:16-Short (YuNet)</span>
-                    </label>
-                    <label class="flex items-center gap-2 text-xs text-slate-200">
-                        <input type="checkbox" id="set-allow-model-dl" checked class="rounded bg-slate-950 border-slate-700">
-                        <span>Fehlende Modelle bei Bedarf herunterladen</span>
-                    </label>
                 </div>
-            </div>
-            <div class="border-t border-slate-800 pt-4 space-y-2">
-                <h3 class="text-xs font-bold uppercase text-slate-400">Videoqualität &amp; Ton</h3>
-                <div class="flex flex-wrap items-center gap-4">
+                <div class="settings-tab-panel" data-panel="video">
+                    <h3 class="text-base font-bold text-white">🎬 Video & Ton</h3>
+                    <p class="text-xs text-slate-400 mb-4">Wie gerendert, geschnitten und vertont wird.</p>
+            <div class="space-y-3">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
                     <label class="flex items-center gap-2 text-xs text-slate-200">
                         <span>Render-Qualität</span>
                         <select id="set-render-quality" class="bg-slate-950 border border-slate-700 rounded-lg p-1.5 text-xs text-slate-200">
@@ -209,20 +231,58 @@
                         <span>Endcard (Langversion: weitere Predigten, Short: ganze Predigt)</span>
                     </label>
                     <label class="flex items-center gap-2 text-xs text-slate-200">
+                        <input type="checkbox" id="set-preview-first" checked class="rounded bg-slate-950 border-slate-700">
+                        <span>Erst schnelle Vorschau (480p) zur Review, final erst nach Freigabe rendern</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs text-slate-200">
                         <input type="checkbox" id="set-intro-card" checked class="rounded bg-slate-950 border-slate-700">
                         <span>Titelkarte am Anfang der Langversion (3 s)</span>
                     </label>
                 </div>
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-4 border-t border-slate-800 pt-4">
-                <label class="flex items-center gap-2 text-xs text-slate-200">
-                    <input type="checkbox" id="set-autoscroll" checked class="rounded bg-slate-950 border-slate-700">
-                    <span>Automatisch zu neuen Bereichen scrollen (mit Abstand)</span>
-                </label>
-                <button onclick="saveAllSettings()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">Speichern</button>
+                </div>
+                <div class="settings-tab-panel" data-panel="ki">
+                    <h3 class="text-base font-bold text-white">🤖 KI & Offline</h3>
+                    <p class="text-xs text-slate-400 mb-4">Welche lokalen Modelle PreachCut nutzt.</p>
+            <div class="space-y-3">
+                <div class="grid grid-cols-1 gap-y-3">
+                    <label class="flex items-center gap-2 text-xs text-slate-200">
+                        <input type="checkbox" id="set-ai-highlights" checked class="rounded bg-slate-950 border-slate-700">
+                        <span>KI-Highlight-Vorschläge (Qwen2 lokal)</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs text-slate-200">
+                        <input type="checkbox" id="set-face-tracking" checked class="rounded bg-slate-950 border-slate-700">
+                        <span>Sprecher-Gesichtstracking im 9:16-Short (YuNet)</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-xs text-slate-200">
+                        <input type="checkbox" id="set-allow-model-dl" checked class="rounded bg-slate-950 border-slate-700">
+                        <span>Fehlende Modelle bei Bedarf herunterladen</span>
+                    </label>
+                </div>
+            </div>
+                </div>
+                <div class="settings-tab-panel" data-panel="general">
+                    <h3 class="text-base font-bold text-white">⚙️ Allgemein</h3>
+                    <p class="text-xs text-slate-400 mb-4">Verhalten der Oberfläche.</p>
+            <div class="space-y-3">
+                    <label class="flex items-center gap-2 text-xs text-slate-200">
+                        <input type="checkbox" id="set-autoscroll" checked class="rounded bg-slate-950 border-slate-700">
+                        <span>Automatisch zu neuen Bereichen scrollen (mit Abstand)</span>
+                    </label>
+                    <p class="text-[11px] text-slate-500 leading-relaxed">Den Heimnetz-Zugriff fürs Handy findest du oben über den Button „Handy-QR“. Er ist bewusst kein normaler Schalter hier, weil er erst nach einem Neustart aktiv wird und während eines Laufs gesperrt ist.</p>
+            </div>
+                </div>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-t border-slate-800">
+                <p class="text-[11px] text-slate-500">Branding-Übernahme und Bibliothek wirken sofort, Schalter nach dem Speichern.</p>
+                <div class="flex gap-2">
+                    <button type="button" onclick="closeSettingsDialog()" class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl">Abbrechen</button>
+                    <button type="button" onclick="saveAllSettings()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">Speichern</button>
+                </div>
             </div>
         </div>
-    </section>
+    </div>
 
     <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 w-full space-y-8">
 
@@ -303,11 +363,71 @@
             </div>
 
             <div id="agent-wake-panel" class="agent-wake-panel hidden">
-                <div id="agent-avatar" class="agent-avatar" data-state="waking" aria-hidden="true">
+                <div id="agent-avatar" class="agent-avatar" data-state="waking" data-stage="wake" aria-hidden="true">
                     <span class="agent-zzz agent-zzz-1">Z</span>
                     <span class="agent-zzz agent-zzz-2">z</span>
                     <span class="agent-zzz agent-zzz-3">z</span>
-                    <i id="agent-avatar-icon" class="fa-solid fa-robot"></i>
+                    <svg id="agent-avatar-icon" class="agent-bot" viewBox="0 0 100 100" role="img" aria-label="Niedlicher PreachCut-Roboter">
+                        <line x1="50" y1="8" x2="50" y2="22" stroke="#c7d2fe" stroke-width="4" stroke-linecap="round"/>
+                        <path class="agent-bot-heart" d="M50 16c-2.5-4.5-10-4-10 1.5 0 4 5.5 7 10 10 4.5-3 10-6 10-10C60 12 52.5 11.5 50 16z" fill="#fda4af"/>
+                        <rect x="8" y="42" width="10" height="20" rx="5" fill="#a5b4fc"/>
+                        <rect x="82" y="42" width="10" height="20" rx="5" fill="#a5b4fc"/>
+                        <g class="agent-bot-arm arm-left"><path d="M20 68q-14 4-16 16" fill="none" stroke="#a5b4fc" stroke-width="7" stroke-linecap="round"/><circle cx="4" cy="86" r="5" fill="#eef2ff"/></g>
+                        <g class="agent-bot-arm arm-right"><path d="M80 68q14 4 16 16" fill="none" stroke="#a5b4fc" stroke-width="7" stroke-linecap="round"/><circle cx="96" cy="86" r="5" fill="#eef2ff"/></g>
+                        <rect x="16" y="22" width="68" height="58" rx="24" fill="#eef2ff"/>
+                        <rect x="24" y="30" width="52" height="42" rx="18" fill="#312e81"/>
+                        <g class="agent-bot-eyes">
+                            <circle cx="40" cy="49" r="5.5" fill="#fff"/>
+                            <circle cx="60" cy="49" r="5.5" fill="#fff"/>
+                            <circle cx="41.8" cy="47.2" r="1.8" fill="#312e81"/>
+                            <circle cx="61.8" cy="47.2" r="1.8" fill="#312e81"/>
+                        </g>
+                        <circle cx="33" cy="61" r="4" fill="#fda4af" opacity=".85"/>
+                        <circle cx="67" cy="61" r="4" fill="#fda4af" opacity=".85"/>
+                        <path class="agent-bot-mouth" d="M44 61q6 5 12 0" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+                        <path d="M34 84h32l4 10H30z" fill="#818cf8"/>
+                        <circle cx="50" cy="90" r="3" fill="#fde68a"/>
+                        <!-- Requisiten je Stufe: nur die aktive wird gezeigt -->
+                        <g class="agent-prop prop-wake">
+                            <circle cx="84" cy="82" r="13" fill="#fde68a" stroke="#f59e0b" stroke-width="3"/>
+                            <path d="M84 74v8l6 4" fill="none" stroke="#92400e" stroke-width="3" stroke-linecap="round"/>
+                            <path d="M74 68l-4-6M94 68l4-6" stroke="#f59e0b" stroke-width="3" stroke-linecap="round"/>
+                        </g>
+                        <g class="agent-prop prop-upload">
+                            <circle cx="72" cy="66" r="13" fill="rgba(186,230,253,.45)" stroke="#38bdf8" stroke-width="4"/>
+                            <line x1="82" y1="76" x2="94" y2="90" stroke="#0369a1" stroke-width="6" stroke-linecap="round"/>
+                        </g>
+                        <g class="agent-prop prop-analyze">
+                            <path d="M18 52a32 32 0 0 1 64 0" fill="none" stroke="#38bdf8" stroke-width="6" stroke-linecap="round"/>
+                            <rect x="8" y="48" width="14" height="24" rx="7" fill="#0284c7"/>
+                            <rect x="78" y="48" width="14" height="24" rx="7" fill="#0284c7"/>
+                            <text class="agent-note note-a" x="88" y="34" font-size="15" fill="#7dd3fc" font-weight="bold">♪</text>
+                            <text class="agent-note note-b" x="2" y="28" font-size="12" fill="#7dd3fc" font-weight="bold">♫</text>
+                        </g>
+                        <g class="agent-prop prop-plan">
+                            <rect x="66" y="58" width="28" height="36" rx="4" fill="#fef3c7" stroke="#f59e0b" stroke-width="2.5"/>
+                            <rect x="74" y="54" width="12" height="8" rx="3" fill="#f59e0b"/>
+                            <path d="M71 70l3 3 5-6M71 82l3 3 5-6" fill="none" stroke="#059669" stroke-width="2.5" stroke-linecap="round"/>
+                            <path d="M82 70h8M82 82h8" stroke="#d97706" stroke-width="2.5" stroke-linecap="round"/>
+                        </g>
+                        <g class="agent-prop prop-render">
+                            <g class="agent-scissors">
+                                <path class="scissor-blade-a" d="M70 72L96 50" stroke="#e2e8f0" stroke-width="5" stroke-linecap="round"/>
+                                <path class="scissor-blade-b" d="M70 60L96 82" stroke="#cbd5e1" stroke-width="5" stroke-linecap="round"/>
+                                <circle cx="64" cy="76" r="7" fill="none" stroke="#f472b6" stroke-width="4"/>
+                                <circle cx="64" cy="56" r="7" fill="none" stroke="#f472b6" stroke-width="4"/>
+                                <circle cx="72" cy="66" r="3" fill="#64748b"/>
+                            </g>
+                            <path class="agent-sparkle" d="M86 34l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#fde68a"/>
+                        </g>
+                        <g class="agent-prop prop-finish">
+                            <rect x="62" y="52" width="34" height="24" rx="3" fill="#f8fafc" stroke="#818cf8" stroke-width="2.5"/>
+                            <path d="M68 70l7-8 5 5 6-7 5 10z" fill="#38bdf8"/>
+                            <circle cx="88" cy="59" r="3" fill="#fbbf24"/>
+                            <path d="M72 76l-4 12M86 76l4 12M79 76v12" stroke="#818cf8" stroke-width="3" stroke-linecap="round"/>
+                            <path class="agent-sparkle" d="M10 30l1.6 4 4 1.6-4 1.6L10 41l-1.6-3.8-4-1.6 4-1.6z" fill="#fde68a"/>
+                        </g>
+                    </svg>
                     <span id="agent-avatar-badge" class="agent-avatar-badge"><i class="fa-solid fa-bell"></i></span>
                 </div>
                 <div class="agent-wake-copy">
@@ -343,6 +463,15 @@
                 </div>
             </div>
 
+            <div id="preview-banner" class="hidden rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 space-y-2">
+                <p class="text-sm font-bold text-amber-200">👀 Das ist erst die schnelle Vorschau (480p) – noch nicht die finale Qualität.</p>
+                <p class="text-xs text-amber-100/80 leading-relaxed">Prüfe Schnitt, Shorts, Untertitel und Texte in Ruhe. Wenn alles passt, rendert PreachCut die finale Version in hoher Qualität – erst danach ist der Upload möglich. So wird keine Zeit und Energie für ein Ergebnis verbraucht, das du noch ändern möchtest.</p>
+                <button type="button" id="render-final-btn" onclick="renderFinal()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl">Passt so → Final in hoher Qualität rendern</button>
+            </div>
+            <div id="final-banner" class="hidden rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4">
+                <p class="text-sm font-bold text-emerald-200">✅ Finale Version in hoher Qualität ist fertig – bereit für den Upload.</p>
+            </div>
+
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
                 <div class="lg:col-span-2 space-y-2">
                     <span class="text-xs font-bold text-indigo-300">16:9 Langversion (Vorschau)</span>
@@ -370,6 +499,39 @@
                 <div id="thumbnail-variants-list" class="grid grid-cols-1 sm:grid-cols-3 gap-4"></div>
             </div>
 
+            <div class="border border-slate-800 rounded-2xl p-4 space-y-3">
+                <div>
+                    <h3 class="text-sm font-bold text-white">🖼️ Eigene Thumbnail-Vorlage</h3>
+                    <p class="text-xs text-slate-400">Vorlage auch nachträglich anhängen, dann mit der Maus das gestrichelte Rechteck dorthin ziehen, wo der Sprecher erscheinen soll („Platzhalter-Sprecher“). Danach Thumbnails neu erstellen lassen.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-3">
+                    <input type="file" id="review-thumb-template" accept=".png,.jpg,.jpeg,.webp" class="text-xs bg-slate-950 border border-slate-700 rounded-lg p-2" onchange="onReviewTemplateChosen(this)">
+                    <button type="button" onclick="regenerateThumbnails(false)" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">Thumbnails neu erstellen</button>
+                    <button type="button" onclick="regenerateThumbnails(true)" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl">Neuen Sprecher-Ausschnitt suchen</button>
+                    <p id="thumb-regen-status" class="text-[11px] text-slate-400"></p>
+                </div>
+                <div id="placeholder-editor" class="hidden space-y-2">
+                    <div id="placeholder-stage" class="relative w-full max-w-2xl select-none touch-none overflow-hidden rounded-xl border border-slate-700">
+                        <img id="placeholder-template-img" alt="Thumbnail-Vorlage" class="w-full block pointer-events-none">
+                        <div id="placeholder-rect" class="absolute border-2 border-dashed border-amber-300 bg-amber-300/20 cursor-move flex items-center justify-center">
+                            <span class="text-[11px] font-bold text-amber-100 bg-black/55 px-2 py-0.5 rounded-full pointer-events-none">Platzhalter-Sprecher</span>
+                            <span id="placeholder-resize" class="absolute -right-2 -bottom-2 w-5 h-5 rounded-full bg-amber-300 border-2 border-white cursor-nwse-resize"></span>
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-500">Rechteck ziehen zum Verschieben, Punkt unten rechts zum Vergrößern. Position wird automatisch gespeichert.</p>
+                    <div class="flex flex-wrap items-center gap-4 text-xs text-slate-300">
+                        <label class="flex items-center gap-2">Sprecher-Größe
+                            <input type="range" id="placeholder-scale" min="60" max="180" value="100" class="w-36" oninput="onPlaceholderScale(this)">
+                            <span id="placeholder-scale-label">100 %</span>
+                        </label>
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input type="checkbox" id="placeholder-cutout" checked onchange="onPlaceholderCutout(this)">
+                            Sprecher freistellen (Hintergrund entfernen)
+                        </label>
+                    </div>
+                </div>
+            </div>
+
             <div id="qc-report-wrap" class="space-y-2 hidden">
                 <h3 class="text-xs font-bold uppercase text-slate-300">Qualitäts-Check vor dem Upload</h3>
                 <div id="qc-report-list" class="space-y-1.5"></div>
@@ -392,7 +554,7 @@
                             <option value="private">Privat</option>
                             <option value="public">Öffentlich</option>
                         </select>
-                        <button onclick="uploadToYouTube()" class="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-lg">Upload</button>
+                        <button id="yt-upload-btn" onclick="uploadToYouTube()" class="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-lg">Upload</button>
                     </div>
                 </div>
             </div>
@@ -409,6 +571,8 @@
         let lastScrolledSectionId = null;
         let videoPreviewObjectUrl = null, videoPreviewRunId = 0;
         let startInFlight = false, agentFeedbackActive = false, agentStartedAt = null, agentElapsedTimer = null;
+        let jobRunning = false, lastMobileInfo = null;
+        let lastAgentPct = 0, smoothedFinishAt = null, screenWakeLock = null;
         let activeUploadXhr = null;
 
         function scrollToSectionWithMargin(el) {
@@ -638,56 +802,157 @@
             }
         }
 
-        async function openQrModal() {
-            try {
-                const info = await apiJson('/api/mobile-info');
-                const useLan = !!info.lan_access_enabled;
-                const url = useLan ? info.lan_url : info.local_url;
-                document.getElementById('qr-url-text').textContent = url;
-                document.getElementById('qr-lan-toggle').checked = useLan;
-                document.getElementById('qr-svg-img').src = `/api/qr.svg?mode=${useLan ? 'lan' : 'local'}&t=${Date.now()}`;
+        function updateQrToggleState() {
+            const toggle = document.getElementById('qr-lan-toggle');
+            const label = document.getElementById('qr-lan-label');
+            const hint = document.getElementById('qr-job-hint');
+            toggle.disabled = jobRunning;
+            label.classList.toggle('opacity-50', jobRunning);
+            label.classList.toggle('cursor-not-allowed', jobRunning);
+            label.classList.toggle('cursor-pointer', !jobRunning);
+            hint.classList.toggle('hidden', !jobRunning);
+        }
 
-                const badge = document.getElementById('qr-status-badge');
-                badge.classList.remove('hidden', 'bg-amber-500/15', 'border-amber-500/40', 'text-amber-200', 'bg-emerald-500/15', 'border-emerald-500/40', 'text-emerald-300');
-                if (info.restart_required) {
-                    badge.classList.add('bg-amber-500/15', 'border-amber-500/40', 'text-amber-200');
-                    badge.textContent = `Neustart erforderlich: Der Server läuft aktuell auf ${info.active_host}. Bitte PreachCut einmal neu starten, damit die Einstellung aktiv wird.`;
-                } else if (useLan) {
-                    badge.classList.add('bg-emerald-500/15', 'border-emerald-500/40', 'text-emerald-300');
-                    badge.textContent = `Heimnetz-Zugriff ist aktiv (${info.active_host}). Handy und PC müssen im selben WLAN sein.`;
-                } else {
-                    badge.classList.add('hidden');
-                }
-
-                document.getElementById('qr-modal').classList.remove('hidden');
-            } catch (e) {
-                showCaughtError('QR-Informationen konnten nicht geladen werden: ', e);
+        function renderQrInfo(info, loadError = null) {
+            const useLan = !!info.lan_access_enabled;
+            const url = useLan ? info.lan_url : info.local_url;
+            document.getElementById('qr-url-text').textContent = url;
+            document.getElementById('qr-lan-toggle').checked = useLan;
+            document.getElementById('qr-svg-img').src = `/api/qr.svg?mode=${useLan ? 'lan' : 'local'}&t=${Date.now()}`;
+            updateQrToggleState();
+            const badge = document.getElementById('qr-status-badge');
+            badge.classList.remove('hidden', 'bg-amber-500/15', 'border-amber-500/40', 'text-amber-200', 'bg-emerald-500/15', 'border-emerald-500/40', 'text-emerald-300', 'bg-red-500/15', 'border-red-500/40', 'text-red-200');
+            if (loadError) {
+                badge.classList.add('bg-red-500/15', 'border-red-500/40', 'text-red-200');
+                badge.textContent = `Die QR-Informationen konnten gerade nicht geladen werden (${loadError.message}). Der laufende Job ist davon nicht betroffen. Bitte kurz warten und das Fenster erneut öffnen.`;
+            } else if (info.restart_required) {
+                badge.classList.add('bg-amber-500/15', 'border-amber-500/40', 'text-amber-200');
+                badge.textContent = `Gespeichert. Aktiv wird der Heimnetz-Zugriff erst nach einem Neustart von PreachCut (Server läuft aktuell auf ${info.active_host}). Bitte erst neu starten, wenn kein Lauf aktiv ist.`;
+            } else if (useLan) {
+                badge.classList.add('bg-emerald-500/15', 'border-emerald-500/40', 'text-emerald-300');
+                badge.textContent = `Heimnetz-Zugriff ist aktiv (${info.active_host}). Handy und PC müssen im selben WLAN sein.`;
+            } else {
+                badge.classList.add('hidden');
             }
+            document.getElementById('qr-modal').classList.remove('hidden');
+        }
+
+        async function openQrModal() {
+            // Ansehen ist jederzeit gefahrlos möglich – auch während eines Laufs.
+            // Bei einem kurzen Verbindungs-Wackler mehrfach anklopfen statt
+            // sofort ein Fehler-Popup zu zeigen.
+            let lastError = null;
+            for (let attempt = 0; attempt < 4; attempt++) {
+                try {
+                    const info = await apiJson('/api/mobile-info', { timeoutMs: 5000 });
+                    lastMobileInfo = info;
+                    if (info.job_running) jobRunning = true;
+                    renderQrInfo(info);
+                    return;
+                } catch (e) {
+                    lastError = e;
+                    if (attempt < 3) await new Promise(r => setTimeout(r, 600 * (attempt + 1)));
+                }
+            }
+            const fallback = lastMobileInfo || {
+                lan_access_enabled: false,
+                local_url: window.location.origin,
+                lan_url: window.location.origin,
+                active_host: window.location.hostname,
+                restart_required: false
+            };
+            renderQrInfo(fallback, lastError);
         }
 
         function closeQrModal() { document.getElementById('qr-modal').classList.add('hidden'); }
 
         async function toggleLanAccess(enabled) {
+            const toggle = document.getElementById('qr-lan-toggle');
+            if (jobRunning) {
+                // Sicherheit doppelt: UI sperrt, Server lehnt zusätzlich ab.
+                toggle.checked = !enabled;
+                updateQrToggleState();
+                return;
+            }
+            toggle.disabled = true;
             try {
-                await apiJson('/api/network-mode', {
+                // Antwort direkt verwenden statt danach erneut mobile-info zu
+                // laden – genau dieser zweite Abruf ist früher fehlgeschlagen.
+                const info = await apiJson('/api/network-mode', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ lan_access_enabled: enabled })
                 });
-                openQrModal();
+                lastMobileInfo = { ...(lastMobileInfo || {}), ...info };
+                renderQrInfo(lastMobileInfo);
             } catch (e) {
-                showCaughtError('Netzwerk-Modus konnte nicht gespeichert werden: ', e);
+                toggle.checked = !enabled;
+                if (e.status === 409) {
+                    jobRunning = true;
+                    updateQrToggleState();
+                    const badge = document.getElementById('qr-status-badge');
+                    badge.classList.remove('hidden');
+                    badge.textContent = 'Ein Lauf ist gerade aktiv – Umschalten ist gesperrt, damit kein Neustart den Job abbricht.';
+                } else {
+                    showCaughtError('Netzwerk-Modus konnte nicht gespeichert werden: ', e);
+                }
+            } finally {
+                updateQrToggleState();
             }
         }
 
 
         let lastBrandingDetected = null;
 
+        function applyTheme(theme) {
+            document.documentElement.dataset.theme = theme;
+            document.documentElement.classList.toggle('dark', theme === 'dark');
+            const icon = document.getElementById('theme-toggle-icon');
+            const label = document.getElementById('theme-toggle-label');
+            if (icon) icon.className = theme === 'dark' ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
+            if (label) label.textContent = theme === 'dark' ? 'Hell' : 'Dunkel';
+            try { localStorage.setItem('preachcut-theme', theme); } catch (e) { /* egal */ }
+        }
+
+        function toggleTheme() {
+            applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+        }
+
+        function switchSettingsTab(tab) {
+            document.querySelectorAll('.settings-tab').forEach(btn => {
+                const active = btn.dataset.tab === tab;
+                btn.classList.toggle('is-active', active);
+                btn.setAttribute('aria-selected', active ? 'true' : 'false');
+            });
+            document.querySelectorAll('.settings-tab-panel').forEach(panel => {
+                panel.classList.toggle('hidden', panel.dataset.panel !== tab);
+            });
+            const content = document.querySelector('.settings-content');
+            if (content) content.scrollTop = 0;
+        }
+
+        function openSettingsDialog(tab = 'branding') {
+            document.getElementById('settings-panel').classList.remove('hidden');
+            document.body.style.overflow = 'hidden';
+            switchSettingsTab(tab);
+        }
+
+        function closeSettingsDialog() {
+            document.getElementById('settings-panel').classList.add('hidden');
+            document.body.style.overflow = '';
+        }
+
+        applyTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && !document.getElementById('settings-panel').classList.contains('hidden')) {
+                closeSettingsDialog();
+            }
+        });
+
         function openBrandingAssistant() {
-            const panel = document.getElementById('settings-panel');
-            panel.classList.remove('hidden');
-            panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            document.getElementById('brand-website').focus();
+            openSettingsDrawer('branding');
+            setTimeout(() => document.getElementById('brand-website').focus(), 50);
         }
 
         async function detectBranding() {
@@ -1267,6 +1532,111 @@
         }
 
 
+
+        let placeholderRect = { x: 0.55, y: 0.12, w: 0.38, h: 0.76, scale: 1.0, cutout: true };
+
+        function drawPlaceholderRect() {
+            const stage = document.getElementById('placeholder-stage');
+            const rect = document.getElementById('placeholder-rect');
+            const W = stage.clientWidth, H = stage.clientHeight;
+            if (!W || !H) return;
+            rect.style.left = (placeholderRect.x * W) + 'px';
+            rect.style.top = (placeholderRect.y * H) + 'px';
+            rect.style.width = (placeholderRect.w * W) + 'px';
+            rect.style.height = (placeholderRect.h * H) + 'px';
+        }
+
+        function onPlaceholderScale(input) {
+            placeholderRect.scale = Number(input.value) / 100;
+            document.getElementById('placeholder-scale-label').textContent = input.value + ' %';
+            clearTimeout(window._placeholderSaveTimer);
+            window._placeholderSaveTimer = setTimeout(savePlaceholder, 500);
+        }
+
+        function onPlaceholderCutout(input) {
+            placeholderRect.cutout = input.checked;
+            savePlaceholder();
+        }
+
+        async function savePlaceholder() {
+            try {
+                await apiJson('/api/thumbnail-placeholder', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ placeholder: placeholderRect })
+                });
+                document.getElementById('thumb-regen-status').textContent = 'Platzhalter gespeichert.';
+            } catch (e) { showCaughtError('Platzhalter konnte nicht gespeichert werden: ', e); }
+        }
+
+        function initPlaceholderEditor(imageUrl, savedRect) {
+            if (savedRect) placeholderRect = savedRect;
+            const editor = document.getElementById('placeholder-editor');
+            const img = document.getElementById('placeholder-template-img');
+            editor.classList.remove('hidden');
+            img.onload = drawPlaceholderRect;
+            img.src = imageUrl;
+            const stage = document.getElementById('placeholder-stage');
+            const rect = document.getElementById('placeholder-rect');
+            const handle = document.getElementById('placeholder-resize');
+            let drag = null;
+            const pos = e => {
+                const box = stage.getBoundingClientRect();
+                return { x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height };
+            };
+            rect.onpointerdown = e => {
+                drag = { mode: e.target === handle ? 'resize' : 'move', start: pos(e), orig: { ...placeholderRect } };
+                rect.setPointerCapture(e.pointerId);
+                e.preventDefault();
+            };
+            rect.onpointermove = e => {
+                if (!drag) return;
+                const p = pos(e), dx = p.x - drag.start.x, dy = p.y - drag.start.y;
+                if (drag.mode === 'move') {
+                    placeholderRect.x = Math.max(0, Math.min(1 - placeholderRect.w, drag.orig.x + dx));
+                    placeholderRect.y = Math.max(0, Math.min(1 - placeholderRect.h, drag.orig.y + dy));
+                } else {
+                    placeholderRect.w = Math.max(0.08, Math.min(1 - placeholderRect.x, drag.orig.w + dx));
+                    placeholderRect.h = Math.max(0.08, Math.min(1 - placeholderRect.y, drag.orig.h + dy));
+                }
+                drawPlaceholderRect();
+            };
+            rect.onpointerup = () => { if (drag) { drag = null; savePlaceholder(); } };
+            window.addEventListener('resize', drawPlaceholderRect);
+        }
+
+        async function onReviewTemplateChosen(input) {
+            const file = input.files && input.files[0];
+            if (!file) return;
+            await uploadBrandAsset(file, 'thumb_template');
+            initPlaceholderEditor(URL.createObjectURL(file), null);
+            document.getElementById('thumb-regen-status').textContent = 'Vorlage gespeichert – jetzt Platzhalter positionieren und Thumbnails neu erstellen.';
+        }
+
+        async function regenerateThumbnails(forceNewScene) {
+            const status = document.getElementById('thumb-regen-status');
+            status.textContent = forceNewScene ? 'Suche einladenden Sprecher-Moment …' : 'Thumbnails werden neu erstellt …';
+            try {
+                const jid = SID + '_thumb';
+                currentMainJobId = jid;
+                await apiJson('/thumbnail-generate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        sid: SID, jid,
+                        thumb_title: document.getElementById('yt-title-input').value.trim() || 'Predigt',
+                        force_new_scene: !!forceNewScene
+                    })
+                });
+                pollJob(jid, data => {
+                    if (data.state !== 'done') return;
+                    renderThumbnailVariants(data.thumbnail_variants || [], (data.thumbnail_variants || [])[0]?.file);
+                    refreshPreviews(false);
+                    status.textContent = 'Thumbnails neu erstellt – Variante oben auswählen.';
+                });
+            } catch (e) { showErrorPopup(e); }
+        }
+
         function renderThumbnailVariants(variants, selected) {
             const wrap = document.getElementById('thumbnail-variants-wrap');
             const list = document.getElementById('thumbnail-variants-list');
@@ -1323,13 +1693,56 @@
             });
         }
 
-        function refreshPreviews(includeVideos = true) {
+        let currentPlanIsPreview = false;
+
+        function refreshPreviews(includeVideos = true, plan = null) {
             const ts = Date.now();
+            if (plan) currentPlanIsPreview = !!plan.preview_render;
+            const suffix = currentPlanIsPreview ? '_Vorschau' : '';
             if (includeVideos) {
-                document.getElementById('agent-preview-long-video').src = `/output/Sermon_Longversion_16x9.mp4?t=${ts}`;
-                document.getElementById('agent-preview-short-video').src = `/output/Sermon_Highlight_Short_9x16.mp4?t=${ts}`;
+                document.getElementById('agent-preview-long-video').src = `/output/Sermon_Longversion_16x9${suffix}.mp4?t=${ts}`;
+                document.getElementById('agent-preview-short-video').src = `/output/Sermon_Highlight_Short_9x16${suffix}.mp4?t=${ts}`;
             }
             document.getElementById('agent-preview-thumb').src = `/output/Sermon_Thumbnail_Custom.jpg?inline=1&t=${ts}`;
+            document.getElementById('preview-banner').classList.toggle('hidden', !currentPlanIsPreview);
+            document.getElementById('final-banner').classList.toggle('hidden', currentPlanIsPreview);
+            const uploadBtn = document.getElementById('yt-upload-btn');
+            uploadBtn.disabled = currentPlanIsPreview;
+            uploadBtn.classList.toggle('opacity-40', currentPlanIsPreview);
+            uploadBtn.classList.toggle('cursor-not-allowed', currentPlanIsPreview);
+            uploadBtn.title = currentPlanIsPreview ? 'Erst final rendern – die Vorschau ist nicht für den Upload gedacht.' : '';
+        }
+
+        async function renderFinal() {
+            if (!uploadedVideoFile) return showErrorPopup('Bitte zuerst ein Video auswählen.');
+            const btn = document.getElementById('render-final-btn');
+            btn.disabled = true;
+            btn.textContent = 'Finale Version wird gerendert …';
+            try {
+                await ensureVideoUploaded();
+                const jid = SID + '_final';
+                currentMainJobId = jid;
+                await apiJson('/process', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sid: SID, jid, preview: false })
+                });
+                pollJob(jid, data => {
+                    btn.disabled = false;
+                    btn.textContent = 'Passt so → Final in hoher Qualität rendern';
+                    if (data.state !== 'done') return;
+                    const plan = data.session_plan || {};
+                    renderRenderedShorts(plan.rendered_shorts || []);
+                    renderQcReport(plan.qc_report || []);
+                    refreshPreviews(true, plan);
+                    document.getElementById('agent-summary-text').textContent = 'Finale Version in hoher Qualität ist fertig.';
+                    scrollToSectionWithMargin(document.getElementById('agent-result-card'));
+                });
+            } catch (e) {
+                btn.disabled = false;
+                btn.textContent = 'Passt so → Final in hoher Qualität rendern';
+                showErrorPopup(e);
+            }
         }
 
         const AGENT_STAGES = ['wake', 'upload', 'analyze', 'plan', 'render', 'finish'];
@@ -1342,7 +1755,11 @@
             finish: 'Fast geschafft: Thumbnail und Vorschau kommen noch dazu.'
         };
 
+        let lastAgentStage = null;
         function setAgentStage(stage, speech, detail) {
+            const stageChanged = stage !== lastAgentStage;
+            lastAgentStage = stage;
+            document.getElementById('agent-avatar').dataset.stage = stage;
             const activeIndex = AGENT_STAGES.indexOf(stage);
             document.querySelectorAll('#agent-stages li').forEach(li => {
                 const idx = AGENT_STAGES.indexOf(li.dataset.stage);
@@ -1360,9 +1777,11 @@
                 const speechEl = document.getElementById('agent-speech');
                 if (speechEl.textContent !== speech) {
                     speechEl.textContent = speech;
-                    speechEl.classList.remove('speech-pop');
-                    void speechEl.offsetWidth; // Animation neu starten
-                    speechEl.classList.add('speech-pop');
+                    if (stageChanged) {
+                        speechEl.classList.remove('speech-pop');
+                        void speechEl.offsetWidth; // Animation neu starten
+                        speechEl.classList.add('speech-pop');
+                    }
                 }
             }
             if (detail) document.getElementById('agent-live-detail').textContent = detail;
@@ -1376,13 +1795,77 @@
             }
         }
 
+
+        function formatClock(ts) {
+            return new Date(ts).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+        }
+
+        function updateAgentEta() {
+            // Restzeit statt "läuft seit": Der Blick geht aufs Ziel,
+            // nicht auf die schon verstrichene Zeit.
+            const el = document.getElementById('agent-elapsed');
+            if (!agentStartedAt || !agentFeedbackActive) return;
+            const elapsedSec = (Date.now() - agentStartedAt) / 1000;
+            const pct = lastAgentPct;
+            el.classList.remove('hidden');
+            // Ehrliche Schätzung: erst ab ca. 10 % Fortschritt halbwegs stabil.
+            // Vorher nur grobe Orientierung aus dem letzten Lauf, falls vorhanden.
+            if (pct < 10 || elapsedSec < 20) {
+                let hint = '⏳ Zeit wird geschätzt …';
+                try {
+                    const last = Number(localStorage.getItem('preachcut_last_agent_seconds') || 0);
+                    if (last > 60) {
+                        hint = `⏳ grob fertig ca. ${formatClock(agentStartedAt + last * 1000)} Uhr`;
+                    }
+                } catch (e) { /* localStorage kann fehlen */ }
+                el.textContent = hint;
+                return;
+            }
+            const totalEstSec = elapsedSec / (pct / 100);
+            const rawFinishAt = agentStartedAt + totalEstSec * 1000;
+            // Glätten, damit die Uhrzeit nicht bei jedem Prozent springt.
+            smoothedFinishAt = smoothedFinishAt === null
+                ? rawFinishAt
+                : smoothedFinishAt + (rawFinishAt - smoothedFinishAt) * 0.25;
+            const remainingSec = Math.max(0, (smoothedFinishAt - Date.now()) / 1000);
+            const remainingLabel = remainingSec < 90
+                ? 'weniger als 1 Min.'
+                : `ca. ${Math.max(1, Math.round(remainingSec / 60))} Min.`;
+            el.textContent = `⏳ noch ${remainingLabel} · fertig ca. ${formatClock(smoothedFinishAt)} Uhr`;
+            el.title = 'Schätzung aus dem bisherigen Fortschritt – kann sich noch ändern.';
+        }
+
+        async function requestScreenWakeLock() {
+            // Bildschirm wach halten, solange der Agent arbeitet. Der Server
+            // verhindert zusätzlich den System-Standby (Windows/macOS).
+            try {
+                if ('wakeLock' in navigator && !screenWakeLock) {
+                    screenWakeLock = await navigator.wakeLock.request('screen');
+                    screenWakeLock.addEventListener('release', () => { screenWakeLock = null; });
+                }
+            } catch (e) { /* nicht überall erlaubt – Server-Schutz bleibt */ }
+        }
+
+        async function releaseScreenWakeLock() {
+            try { if (screenWakeLock) await screenWakeLock.release(); } catch (e) { /* egal */ }
+            screenWakeLock = null;
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && agentFeedbackActive) requestScreenWakeLock();
+        });
+
         function updateAgentElapsed(finished = false) {
             if (!agentStartedAt) return;
             const seconds = Math.max(0, Math.floor((Date.now() - agentStartedAt) / 1000));
             const label = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
             const el = document.getElementById('agent-elapsed');
-            el.textContent = finished ? `Dauer ${label}` : `läuft seit ${label}`;
+            if (finished) {
+                el.textContent = `Dauer ${label}`;
+                el.removeAttribute('title');
+            }
             el.classList.remove('hidden');
+            if (!finished) updateAgentEta();
         }
 
         function restoreStartButton() {
@@ -1416,6 +1899,9 @@
             if (isAgent) {
                 agentFeedbackActive = true;
                 agentStartedAt = Date.now();
+                lastAgentPct = 0;
+                smoothedFinishAt = null;
+                requestScreenWakeLock();
                 if (agentElapsedTimer) clearInterval(agentElapsedTimer);
                 updateAgentElapsed();
                 agentElapsedTimer = setInterval(() => updateAgentElapsed(), 1000);
@@ -1450,7 +1936,7 @@
             document.getElementById('ai-status-title').textContent = 'Agent ist wach';
             setAgentStage(
                 'upload',
-                pct >= 100 ? 'Video ist da – jetzt höre ich mir die Predigt an.' : `Ich nehme das Video entgegen – ${pct} % sind schon da.`,
+                pct >= 100 ? 'Video ist da – jetzt höre ich mir die Predigt an.' : 'Ich nehme das Video entgegen …',
                 pct >= 100 ? 'Upload abgeschlossen.' : `Video-Upload: ${pct} %`
             );
             // Upload ist nur der Anfang des Gesamtlaufs (Backend startet bei ca. 5 %).
@@ -1464,6 +1950,8 @@
             const pct = Math.round(data.pct || 0);
             // Stufen an die echten Prozentbereiche aus run_agent_workflow_job koppeln:
             // Analyse 5–42, Plan/Titel 42–45, Rendern 45–88, Thumbnail 90–98.
+            lastAgentPct = Math.max(lastAgentPct, pct);
+            updateAgentEta();
             const stage = pct < 42 ? 'analyze' : pct < 45 ? 'plan' : pct < 88 ? 'render' : 'finish';
             setAgentAvatar('working', 'fa-gear');
             setAgentStage(stage, AGENT_STAGE_SPEECH[stage], data.msg || 'Der Agent arbeitet …');
@@ -1505,6 +1993,10 @@
                 }
                 if (detail) document.getElementById('agent-live-detail').textContent = detail;
             }
+            if (state === 'done' && agentStartedAt) {
+                try { localStorage.setItem('preachcut_last_agent_seconds', String(Math.round((Date.now() - agentStartedAt) / 1000))); } catch (e) { /* egal */ }
+            }
+            releaseScreenWakeLock();
             agentFeedbackActive = false;
             restoreStartButton();
         }
@@ -1522,6 +2014,8 @@
             // angeklopft, und erst danach gibt es einen erklärenden Dialog
             // mit der Möglichkeit, die Verbindung zum selben Job fortzusetzen.
             const generation = ++pollGeneration;
+            jobRunning = true;
+            updateQrToggleState();
             if (mainInterval) clearTimeout(mainInterval);
             mainInterval = null;
             const progSec = document.getElementById('ai-progress-section');
@@ -1650,6 +2144,8 @@
                     }
                     if (data.state === 'done' || data.state === 'error' || data.state === 'cancelled') {
                         mainInterval = null;
+                        jobRunning = false;
+                        updateQrToggleState();
                         if (options.agent) {
                             // Erfolg/Abbruch sichtbar stehen lassen statt sofort wegzublenden.
                             finishAgentFeedback(data.state, data.msg);
@@ -1813,7 +2309,7 @@
                     renderRenderedShorts(plan.rendered_shorts || []);
                     renderThumbnailVariants(plan.thumbnail_variants || [], plan.thumbnail_selected);
                     renderQcReport(plan.qc_report || []);
-                    refreshPreviews(true);
+                    refreshPreviews(true, plan);
                     const card = document.getElementById('agent-result-card');
                     card.classList.remove('hidden');
                     scrollToSectionWithMargin(card);
@@ -1856,6 +2352,9 @@
         }
 
         async function uploadToYouTube() {
+            if (currentPlanIsPreview) {
+                return showErrorPopup('Das ist noch die Vorschau (480p). Bitte erst über „Final in hoher Qualität rendern“ die finale Version erstellen.');
+            }
             try {
                 const jid = SID + '_yt';
                 currentMainJobId = jid;
@@ -1899,11 +2398,8 @@
             }
         }
 
-        async function openSettingsDrawer() {
-            const panel = document.getElementById('settings-panel');
-            panel.classList.remove('hidden');
-            lastScrolledSectionId = null;
-            scrollToSectionWithMargin(panel);
+        async function openSettingsDrawer(tab = 'branding') {
+            openSettingsDialog(tab);
             try {
                 const data = await apiJson('/api/settings');
                 const brand = data.brand || {};
@@ -1939,10 +2435,11 @@
                         verse_lower_thirds_enabled: document.getElementById('set-verse-lower-thirds').checked,
                         short_count: parseInt(document.getElementById('set-short-count').value, 10),
                         endcard_enabled: document.getElementById('set-endcard').checked,
+                        preview_first_enabled: document.getElementById('set-preview-first').checked,
                         intro_card_enabled: document.getElementById('set-intro-card').checked
                     })
                 });
-                document.getElementById('settings-panel').classList.add('hidden');
+                closeSettingsDialog();
             } catch (e) {
                 showErrorPopup(e);
             }
@@ -2026,6 +2523,7 @@
                 document.getElementById('set-verse-lower-thirds').checked = st.verse_lower_thirds_enabled !== false;
                 document.getElementById('set-short-count').value = String(st.short_count || 3);
                 document.getElementById('set-endcard').checked = st.endcard_enabled !== false;
+                document.getElementById('set-preview-first').checked = st.preview_first_enabled !== false;
                 document.getElementById('set-intro-card').checked = st.intro_card_enabled !== false;
                 updateModeUi(st.work_mode || 'agent');
                 checkModelsStatus();

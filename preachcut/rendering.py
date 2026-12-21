@@ -44,7 +44,14 @@ def get_ffmpeg():
 QUALITY_PROFILES = {
     "fast": {"preset": "ultrafast", "crf": "23", "audio_bitrate": "128k"},
     "high": {"preset": "medium", "crf": "19", "audio_bitrate": "192k"},
+    # Vorschau: gleiche Inhalte/Einblendungen, aber kleine Auflösung und
+    # schnellster Encode – für die Review, nicht für den Upload.
+    "preview": {"preset": "ultrafast", "crf": "28", "audio_bitrate": "96k"},
 }
+PREVIEW_LONG_SIZE = (854, 480)
+PREVIEW_SHORT_SIZE = (540, 960)
+FINAL_LONG_SIZE = (1920, 1080)
+FINAL_SHORT_SIZE = (1080, 1920)
 
 # YouTube normalisiert auf ca. -14 LUFS; wir liefern direkt in diesem Bereich,
 # damit die Predigt nicht leiser wirkt als andere Videos.
@@ -54,7 +61,9 @@ LOUDNORM_TARGET = "I=-14:TP=-1.0:LRA=11"
 AUDIO_PRE_CHAIN = "highpass=f=70,acompressor=threshold=0.125:ratio=3:attack=20:release=250"
 
 
-def get_quality_profile():
+def get_quality_profile(preview=False):
+    if preview:
+        return QUALITY_PROFILES["preview"]
     name = str(get_settings().get("render_quality") or "high").lower()
     return QUALITY_PROFILES.get(name, QUALITY_PROFILES["high"])
 
@@ -305,9 +314,75 @@ def render_brand_short_overlay_image(part_label, verse_text, out_path):
     img.save(str(out_path), format="JPEG", quality=92)
 
 
+def cutout_speaker(speaker_img):
+    """Sprecher per GrabCut freistellen (OpenCV, lokal, kein Modell-Download).
+
+    Der Ausschnitt ist bereits eng um Kopf/Schultern; GrabCut trennt Person
+    vom Hintergrund. Kanten werden leicht weichgezeichnet. Bei Problemen
+    kommt None zurück und das Rechteck-Bild wird verwendet.
+    """
+    try:
+        import cv2
+        import numpy as np
+        from PIL import Image, ImageFilter
+        img = speaker_img.convert("RGB")
+        # GrabCut auf begrenzter Größe = schnell genug
+        work = img.copy()
+        work.thumbnail((640, 640))
+        arr = cv2.cvtColor(np.array(work), cv2.COLOR_RGB2BGR)
+        h, w = arr.shape[:2]
+        mask = np.zeros((h, w), np.uint8)
+        bgd, fgd = np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64)
+        rect = (max(1, int(w * 0.08)), max(1, int(h * 0.03)),
+                max(2, int(w * 0.84)), max(2, int(h * 0.97)))
+        cv2.grabCut(arr, mask, rect, bgd, fgd, 4, cv2.GC_INIT_WITH_RECT)
+        alpha = np.where((mask == cv2.GC_FGD) | (mask == cv2.GC_PR_FGD), 255, 0).astype("uint8")
+        if alpha.mean() < 12 or alpha.mean() > 245:
+            return None  # unplausibel: fast alles weg oder fast nichts
+        alpha_img = Image.fromarray(alpha).resize(img.size, Image.Resampling.LANCZOS)
+        alpha_img = alpha_img.filter(ImageFilter.GaussianBlur(1.2))
+        out = img.convert("RGBA")
+        out.putalpha(alpha_img)
+        return out
+    except Exception:
+        return None
+
+
 def build_custom_thumbnail(best_scene, out_custom, thumb_title, tpl_path=None):
     from PIL import Image, ImageDraw, ImageOps
     brand = get_brand()
+    # Eigene Vorlage mit Sprecher-Platzhalter: Vorlage ist das Design,
+    # der Sprecher-Ausschnitt kommt genau in das gezogene Rechteck.
+    placeholder = brand.get("thumbnail_placeholder") or {}
+    if (tpl_path and tpl_path.exists()
+            and tpl_path.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
+            and all(k in placeholder for k in ("x", "y", "w", "h"))):
+        canvas = ImageOps.fit(Image.open(str(tpl_path)).convert("RGB"), (1280, 720),
+                              method=Image.Resampling.LANCZOS)
+        px = int(max(0.0, min(0.95, float(placeholder["x"]))) * 1280)
+        py = int(max(0.0, min(0.95, float(placeholder["y"]))) * 720)
+        pw = int(max(0.05, min(1.0, float(placeholder["w"]))) * 1280)
+        ph = int(max(0.05, min(1.0, float(placeholder["h"]))) * 720)
+        pw, ph = min(pw, 1280 - px), min(ph, 720 - py)
+        if best_scene and best_scene.exists() and pw > 40 and ph > 40:
+            # Größe orientiert sich am Platzhalter; der Regler zoomt die
+            # Person darin (größer = näher, kleiner = mehr Luft).
+            scale = max(0.6, min(1.8, float(placeholder.get("scale", 1.0))))
+            sw, sh = max(40, int(pw * scale)), max(40, int(ph * scale))
+            speaker = ImageOps.fit(Image.open(str(best_scene)).convert("RGB"), (sw, sh),
+                                   method=Image.Resampling.LANCZOS)
+            cut = cutout_speaker(speaker) if placeholder.get("cutout", True) else None
+            # Unterkante bündig mit Platzhalter, horizontal zentriert
+            paste_x = px + (pw - sw) // 2
+            paste_y = py + ph - sh
+            if cut is not None:
+                canvas.paste(cut, (paste_x, paste_y), cut)
+            else:
+                mask = Image.new("L", (sw, sh), 0)
+                ImageDraw.Draw(mask).rounded_rectangle((0, 0, sw, sh), radius=18, fill=255)
+                canvas.paste(speaker, (paste_x, paste_y), mask)
+        canvas.save(str(out_custom), format="JPEG", quality=95)
+        return
     bg_rgb = hex_to_rgb(brand.get("colors", {}).get("short_bg"), (15, 23, 42))
     primary_rgb = hex_to_rgb(brand.get("colors", {}).get("primary"), (79, 70, 229))
     secondary_rgb = hex_to_rgb(brand.get("colors", {}).get("secondary"), (56, 189, 248))
@@ -665,7 +740,7 @@ def build_thumbnail_variants(best_scene, out_dir, thumb_title, ref="", tpl_path=
     return variants
 
 
-def build_vertical_filter(src, d, clip_start, clip_dur):
+def build_vertical_filter(src, d, clip_start, clip_dur, preview=False):
     settings = get_settings()
     ff = get_ffmpeg()
     if settings.get("face_tracking_enabled", True):
@@ -675,13 +750,14 @@ def build_vertical_filter(src, d, clip_start, clip_dur):
             if face_model and face_model.exists():
                 centers = media_ai.track_speaker_centers(src, ff, clip_start, clip_dur, face_model, d)
                 if centers:
-                    return media_ai.vertical_crop_filter(centers, 1080)
+                    return media_ai.vertical_crop_filter(centers, PREVIEW_SHORT_SIZE[0] if preview else 1080)
         except Exception:
             pass
-    return "crop=ih*9/16:ih:(iw-ow)/2:0,scale=1080:1920:flags=lanczos,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+    w, h = PREVIEW_SHORT_SIZE if preview else FINAL_SHORT_SIZE
+    return f"crop=ih*9/16:ih:(iw-ow)/2:0,scale={w}:{h}:flags=lanczos,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
 
 
-def render_short_clip(src, d, out_short, chosen_cand, total_dur, job, ui_lang, start_pct=76, end_pct=92):
+def render_short_clip(src, d, out_short, chosen_cand, total_dur, job, ui_lang, start_pct=76, end_pct=92, preview=False):
     ff = get_ffmpeg()
     clip_start = float(chosen_cand["start_sec"]) if chosen_cand else min(60.0, max(0.0, total_dur * 0.2))
     requested_dur = None
@@ -690,7 +766,7 @@ def render_short_clip(src, d, out_short, chosen_cand, total_dur, job, ui_lang, s
         if span >= 5.0:
             requested_dur = min(60.0, span)
     clip_dur = min(requested_dur or 60.0, max(5.0, total_dur - clip_start))
-    profile = get_quality_profile()
+    profile = get_quality_profile(preview=preview)
     # Shorts: kein Video-Fade (erster Frame muss sofort sitzen), nur kurze
     # Audio-Fades gegen Klicken; Lautheit wie bei der Langversion.
     audio_filter = build_audio_filter(src, clip_start, clip_dur, job=job, fade_in=0.05, fade_out=0.3)
@@ -704,12 +780,13 @@ def render_short_clip(src, d, out_short, chosen_cand, total_dur, job, ui_lang, s
         overlay_img = d / Path(chosen_cand["patched_slide_file"]).name if chosen_cand.get("patched_slide_file") else (d / "short_brand_layer.jpg")
         if not overlay_img.exists():
             render_brand_short_overlay_image(chosen_cand.get("label", ""), chosen_cand.get("text", ""), overlay_img)
-        brand_vf = "format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+        sw, sh = PREVIEW_SHORT_SIZE if preview else FINAL_SHORT_SIZE
+        brand_vf = f"scale={sw}:{sh}:flags=lanczos,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
         if captions_filter:
             brand_vf += "," + captions_filter
         cmd = [ff, "-y", "-loop", "1", "-framerate", "25", "-t", f"{clip_dur}", "-i", str(overlay_img), "-ss", f"{clip_start}", "-t", f"{clip_dur}", "-i", str(src), "-vf", brand_vf, "-map", "0:v", "-map", "1:a?"] + video_encode_args(profile) + audio_args + ["-movflags", "+faststart", str(out_short)]
     else:
-        vf = build_vertical_filter(src, d, clip_start, clip_dur)
+        vf = build_vertical_filter(src, d, clip_start, clip_dur, preview=preview)
         if captions_filter:
             vf += "," + captions_filter
         cmd = [ff, "-y", "-ss", f"{clip_start}", "-t", f"{clip_dur}", "-i", str(src), "-vf", vf] + video_encode_args(profile) + audio_args + ["-movflags", "+faststart", str(out_short)]
@@ -717,30 +794,31 @@ def render_short_clip(src, d, out_short, chosen_cand, total_dur, job, ui_lang, s
     append_endcard(out_short, "short", 2.5, job=job, work_dir=d)
 
 
-def long_video_filter(src, duration):
+def long_video_filter(src, duration, preview=False):
     """16:9-Filter: bei 16:9-Quellen direkt skalieren, sonst unscharfer
     Hintergrund aus dem Video selbst statt schwarzer Balken."""
     fades = video_fade_filter(duration)
+    w, h = PREVIEW_LONG_SIZE if preview else FINAL_LONG_SIZE
     size = probe_video_size(src)
     if size and abs(size[0] / max(1, size[1]) - 16 / 9) < 0.02:
-        return ("[0:v]scale=1920:1080:flags=lanczos,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709" + fades + "[vout]")
+        return (f"[0:v]scale={w}:{h}:flags=lanczos,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709" + fades + "[vout]")
     return (
         "[0:v]split=2[bg][fg];"
-        "[bg]scale=1920:1080:force_original_aspect_ratio=increase:flags=lanczos,"
-        "crop=1920:1080,boxblur=24:6,eq=brightness=-0.08:saturation=0.85[bgb];"
-        "[fg]scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos[fgs];"
+        f"[bg]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
+        f"crop={w}:{h},boxblur=24:6,eq=brightness=-0.08:saturation=0.85[bgb];"
+        f"[fg]scale={w}:{h}:force_original_aspect_ratio=decrease:flags=lanczos[fgs];"
         "[bgb][fgs]overlay=(W-w)/2:(H-h)/2,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709" + fades + "[vout]"
     )
 
 
 def render_long_video(src, out_main, trim_start, active_dur, job, ui_lang, start_pct=10, end_pct=74,
-                      segments=None, session_dir=None, intro_title=None):
+                      segments=None, session_dir=None, intro_title=None, preview=False):
     ff = get_ffmpeg()
-    profile = get_quality_profile()
+    profile = get_quality_profile(preview=preview)
     audio_filter = build_audio_filter(src, trim_start, active_dur, job=job)
     overlays = verse_lower_third_overlays(segments, session_dir, trim_start, active_dur) \
         if session_dir else []
-    video_filter = long_video_filter(src, active_dur)
+    video_filter = long_video_filter(src, active_dur, preview=preview)
     overlay_inputs = []
     if overlays:
         video_filter = video_filter.replace("[vout]", "[vbase]")
@@ -748,8 +826,9 @@ def render_long_video(src, out_main, trim_start, active_dur, job, ui_lang, start
         for idx, (png, start, end) in enumerate(overlays):
             overlay_inputs += ["-loop", "1", "-t", f"{active_dur}", "-i", str(png)]
             fade_out_start = max(start + 0.4, end - 0.4)
+            lw, lh = PREVIEW_LONG_SIZE if preview else FINAL_LONG_SIZE
             video_filter += (
-                f";[{idx + 1}:v]format=rgba,"
+                f";[{idx + 1}:v]scale={lw}:{lh},format=rgba,"
                 f"fade=t=in:st={start}:d=0.4:alpha=1,"
                 f"fade=t=out:st={fade_out_start}:d=0.4:alpha=1[lt{idx}];"
                 f"[{prev}][lt{idx}]overlay=0:0:enable='between(t,{start},{end})'"
@@ -899,12 +978,44 @@ def _attach_card(video_path, card_img, duration, work, position="end", fade="in"
     order = [card_clip, video_path] if position == "start" else [video_path, card_clip]
     list_file = work / f"{stem}_concat.txt"
     list_file.write_text("".join(f"file '{p.resolve()}'\n" for p in order), encoding="utf-8")
+    # Concat per Copy kann Zeitstempel/Edit-Lists hinterlassen, die manche
+    # Browser als Dauer 0:00 anzeigen. Deshalb Zeitstempel neu erzeugen,
+    # negative Startzeiten auf 0 ziehen und moov an den Anfang (faststart).
     subprocess.run(
-        [get_ffmpeg(), "-y", "-f", "concat", "-safe", "0", "-i", str(list_file),
-         "-c", "copy", "-movflags", "+faststart", str(merged)],
+        [get_ffmpeg(), "-y", "-fflags", "+genpts", "-f", "concat", "-safe", "0",
+         "-i", str(list_file), "-map", "0:v", "-map", "0:a?", "-c", "copy",
+         "-avoid_negative_ts", "make_zero", "-video_track_timescale", "30000",
+         "-movflags", "+faststart", str(merged)],
         check=True, capture_output=True, text=True, timeout=300)
     shutil.move(str(merged), str(video_path))
     return True
+
+
+def normalize_mp4_container(video_path):
+    """MP4-Container ohne Re-Encode normalisieren (Dauer/Metadaten reparieren).
+
+    Billig (nur Kopieren), macht die Datei aber in Browsern zuverlässig
+    abspielbar: frische Zeitstempel, Start bei 0, moov vorne.
+    """
+    video_path = Path(video_path)
+    tmp = video_path.with_suffix(".normalized.mp4")
+    try:
+        subprocess.run(
+            [get_ffmpeg(), "-y", "-fflags", "+genpts", "-i", str(video_path),
+             "-map", "0:v", "-map", "0:a?", "-c", "copy",
+             "-avoid_negative_ts", "make_zero", "-video_track_timescale", "30000",
+             "-movflags", "+faststart", str(tmp)],
+            check=True, capture_output=True, text=True, timeout=600)
+        if tmp.exists() and tmp.stat().st_size > 0 and probe(tmp) > 0:
+            shutil.move(str(tmp), str(video_path))
+            return True
+    except Exception:
+        pass
+    try:
+        tmp.unlink(missing_ok=True)
+    except Exception:
+        pass
+    return False
 
 
 def append_endcard(video_path, kind, duration, job=None, work_dir=None):

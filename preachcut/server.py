@@ -1,6 +1,9 @@
 """Quiet local HTTP server with HTTP Range streaming, offline assets, QR endpoint, and REST API."""
 
+import contextlib
 import json
+import os
+import subprocess
 import mimetypes
 import re
 import sys
@@ -34,6 +37,42 @@ from .config import (
     save_brand,
     save_settings,
 )
+@contextlib.contextmanager
+def _prevent_sleep():
+    """Verhindert System-Standby, solange ein Job läuft.
+
+    Windows: SetThreadExecutionState (ES_SYSTEM_REQUIRED) im Job-Thread.
+    macOS: caffeinate -i als Begleitprozess.
+    Bildschirm darf ausgehen; nur der Rechner bleibt wach. Deckel schließen
+    kann je nach Energie-Einstellung trotzdem Standby auslösen.
+    """
+    proc = None
+    try:
+        if sys.platform.startswith("win"):
+            import ctypes
+            ES_CONTINUOUS = 0x80000000
+            ES_SYSTEM_REQUIRED = 0x00000001
+            ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)
+            print("[Job] Standby-Schutz aktiv (Windows): Rechner bleibt wach, bis der Job fertig ist.", flush=True)
+        elif sys.platform == "darwin":
+            proc = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            print("[Job] Standby-Schutz aktiv (macOS caffeinate).", flush=True)
+    except Exception:
+        proc = None
+    try:
+        yield
+    finally:
+        try:
+            if sys.platform.startswith("win"):
+                import ctypes
+                ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)
+            if proc is not None:
+                proc.terminate()
+        except Exception:
+            pass
+
+
 from .jobs import (
     JOBS,
     analyze,
@@ -242,6 +281,12 @@ class H(BaseHTTPRequestHandler):
             return self.send(json.dumps({"ok": True, "elements": list_elements(),
                                          "suggestions": element_suggestions()},
                                         ensure_ascii=False).encode())
+        if path.startswith("/brand/"):
+            from .config import BRAND_DIR
+            target = (BRAND_DIR / Path(path[7:]).name)
+            if target.is_file() and target.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+                return self._serve_file_with_range(target, mimetypes.guess_type(target.name)[0] or "image/jpeg", inline=True)
+            return self.send(b'{"ok":false,"error":"Nicht gefunden"}', status=404)
         if path == "/api/settings":
             return self.send(json.dumps({"settings": get_settings(), "brand": get_brand()}, ensure_ascii=False).encode("utf-8"))
         if path == "/api/mobile-info":
@@ -255,7 +300,8 @@ class H(BaseHTTPRequestHandler):
                 "lan_ip": lan_ip,
                 "lan_access_enabled": lan_enabled,
                 "active_host": active_host,
-                "restart_required": lan_enabled != (active_host == "0.0.0.0")
+                "restart_required": lan_enabled != (active_host == "0.0.0.0"),
+                "job_running": any(j.get("state") == "run" for j in list(JOBS.values()))
             }, ensure_ascii=False).encode("utf-8"))
         if path == "/api/qr.svg":
             port = self.server.server_address[1]
@@ -446,13 +492,42 @@ class H(BaseHTTPRequestHandler):
                 return self.send(json.dumps({"ok": False, "error": str(exc)},
                                             ensure_ascii=False).encode(), status=400)
             return self.send(b'{"ok":false,"error":"Unknown endpoint"}', status=404)
+        if path == "/api/thumbnail-placeholder":
+            ph = p.get("placeholder")
+            if ph is not None:
+                try:
+                    ph = {k: max(0.0, min(1.0, float(ph[k]))) for k in ("x", "y", "w", "h")}
+                    ph["scale"] = max(0.6, min(1.8, float(ph.get("scale", 1.0))))
+                    ph["cutout"] = bool(ph.get("cutout", True))
+                except Exception:
+                    return self.send(b'{"ok":false,"error":"Ungueltiger Platzhalter"}', status=400)
+            brand = get_brand()
+            brand["thumbnail_placeholder"] = ph
+            return self.send(json.dumps({"ok": True, "brand": save_brand(brand)}, ensure_ascii=False).encode())
         if path == "/api/brand":
             return self.send(json.dumps({"ok": True, "brand": save_brand(p.get("brand") or p)}).encode())
         if path == "/api/network-mode":
+            # Wichtig: Das Umschalten ändert nur die gespeicherte Einstellung.
+            # Die Bind-Adresse (127.0.0.1 vs. 0.0.0.0) wechselt erst beim
+            # Neustart. Während ein Job läuft, wird das Umschalten abgelehnt,
+            # damit niemand dem Hinweis folgt und mitten im Lauf neu startet –
+            # das würde den Job (nur im Arbeitsspeicher) abbrechen.
+            if any(j.get("state") == "run" for j in list(JOBS.values())):
+                return self.send(json.dumps({
+                    "ok": False, "error_code": "job_running",
+                    "error": "Während ein Lauf aktiv ist, kann der Heimnetz-Zugriff nicht umgeschaltet werden. Bitte warten, bis der Agent fertig ist – ein Neustart würde den laufenden Job abbrechen."
+                }, ensure_ascii=False).encode(), status=409)
             enabled = bool(p.get("lan_access_enabled", False))
             save_settings({"lan_access_enabled": enabled})
             active_host = self.server.server_address[0]
-            return self.send(json.dumps({"ok": True, "lan_access_enabled": enabled, "active_host": active_host, "restart_required": enabled != (active_host == "0.0.0.0")}).encode())
+            port = self.server.server_address[1]
+            return self.send(json.dumps({
+                "ok": True, "lan_access_enabled": enabled, "active_host": active_host,
+                "restart_required": enabled != (active_host == "0.0.0.0"),
+                "local_url": f"http://127.0.0.1:{port}",
+                "lan_url": f"http://{get_lan_ip()}:{port}",
+                "job_running": False
+            }, ensure_ascii=False).encode())
         if path == "/api/split-verse":
             parts = split_scripture_for_short(p.get("ref", "Bibelstelle"), p.get("text", ""), p.get("start_sec", 0.0), p.get("end_sec", 20.0), int(p.get("max_chars", 115)))
             return self.send(json.dumps({"ok": True, "parts": parts}).encode())
@@ -478,7 +553,8 @@ class H(BaseHTTPRequestHandler):
             job_started = time.monotonic()
             print(f"[Job] Start: {jid} ({path})", flush=True)
             try:
-                fn(p)
+                with _prevent_sleep():
+                    fn(p)
             except Exception as exc:
                 # Die Job-Funktionen fangen ihre Fehler selbst; hier landet nur,
                 # was bisher still im Thread gestorben wäre.
