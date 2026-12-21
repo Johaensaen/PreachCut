@@ -527,6 +527,47 @@ class H(BaseHTTPRequestHandler):
             brand = get_brand()
             brand["thumbnail_placeholder"] = ph
             return self.send(json.dumps({"ok": True, "brand": save_brand(brand)}, ensure_ascii=False).encode())
+        if path == "/api/social-settings":
+            from .social import save_social, social_status
+            if p:
+                return self.send(json.dumps({"ok": True, "social": save_social(p)}, ensure_ascii=False).encode())
+            return self.send(json.dumps({"ok": True, "social": social_status()}, ensure_ascii=False).encode())
+        if path == "/api/publish-social":
+            from .config import load_session_plan
+            from .social import build_caption, publish_instagram_reel, publish_tiktok_video
+            plan = load_session_plan(str(p.get("sid") or "")) or {}
+            platform = str(p.get("platform") or "")
+            try:
+                if platform == "instagram":
+                    result = publish_instagram_reel(str(p.get("public_url") or ""), build_caption(plan, "instagram"))
+                elif platform == "tiktok":
+                    shorts = plan.get("rendered_shorts") or []
+                    if not shorts:
+                        raise ValueError("Kein gerenderter Short gefunden.")
+                    result = publish_tiktok_video(OUT / shorts[0]["file"], build_caption(plan, "tiktok"),
+                                                  privacy=str(p.get("privacy") or "SELF_ONLY"))
+                else:
+                    raise ValueError("Unbekannte Plattform.")
+                return self.send(json.dumps({"ok": True, "result": result}, ensure_ascii=False).encode())
+            except Exception as exc:
+                return self.send(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False).encode(), status=400)
+        if path == "/api/podcast-export":
+            from .config import load_session_plan
+            from .rendering import get_ffmpeg
+            from .social import export_podcast_episode
+            plan = load_session_plan(str(p.get("sid") or "")) or {}
+            try:
+                result = export_podcast_episode(plan, get_ffmpeg())
+                return self.send(json.dumps({"ok": True, "result": result}, ensure_ascii=False).encode())
+            except Exception as exc:
+                return self.send(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False).encode(), status=400)
+        if path == "/api/social-caption":
+            from .config import load_session_plan
+            from .social import build_caption
+            plan = load_session_plan(str(p.get("sid") or "")) or {}
+            return self.send(json.dumps({"ok": True,
+                "instagram": build_caption(plan, "instagram"),
+                "tiktok": build_caption(plan, "tiktok")}, ensure_ascii=False).encode())
         if path == "/api/brand-links":
             brand = get_brand()
             for key in ("youtube_url", "website_url", "instagram_url"):

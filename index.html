@@ -156,6 +156,7 @@
                     <button type="button" class="settings-tab" data-tab="library" onclick="switchSettingsTab('library')"><span class="settings-tab-icon">🗂️</span><span><span class="settings-tab-title">Bibliothek & Vorlagen</span><span class="settings-tab-sub">Gespeicherte Elemente und eigene Dateien</span></span></button>
                     <button type="button" class="settings-tab" data-tab="video" onclick="switchSettingsTab('video')"><span class="settings-tab-icon">🎬</span><span><span class="settings-tab-title">Video & Ton</span><span class="settings-tab-sub">Qualität, Schnitt, Shorts, Vorschau</span></span></button>
                     <button type="button" class="settings-tab" data-tab="ki" onclick="switchSettingsTab('ki')"><span class="settings-tab-icon">🤖</span><span><span class="settings-tab-title">KI & Offline</span><span class="settings-tab-sub">Modelle und lokales Verhalten</span></span></button>
+                    <button type="button" class="settings-tab" data-tab="social" onclick="switchSettingsTab('social')"><span class="settings-tab-icon">🚀</span><span><span class="settings-tab-title">Veröffentlichung</span><span class="settings-tab-sub">Instagram, TikTok, Podcast/Spotify</span></span></button>
                     <button type="button" class="settings-tab" data-tab="general" onclick="switchSettingsTab('general')"><span class="settings-tab-icon">⚙️</span><span><span class="settings-tab-title">Allgemein</span><span class="settings-tab-sub">Oberfläche und Verhalten</span></span></button>
                 </nav>
                 <div class="settings-content">
@@ -323,6 +324,37 @@
                     </label>
                 </div>
             </div>
+                </div>
+                <div class="settings-tab-panel" data-panel="social">
+                    <h3 class="text-base font-bold text-white">🚀 Veröffentlichung</h3>
+                    <p class="text-xs text-slate-400 mb-4">Konten der Gemeinde verknüpfen – Tokens bleiben lokal auf diesem Rechner und werden nie angezeigt.</p>
+                    <div class="space-y-4 text-xs">
+                        <div class="border border-slate-800 rounded-2xl p-4 space-y-2">
+                            <p class="font-bold text-white">📸 Instagram (Reels)</p>
+                            <p class="text-slate-400">Braucht ein Professional-Konto (Business/Creator) und eine eigene Meta-App mit Publishing-Recht. Instagram lädt das Video von einer öffentlichen HTTPS-URL.</p>
+                            <input id="social-ig-handle" placeholder="@gemeinde" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200">
+                            <input id="social-ig-id" placeholder="Instagram-User-ID (Zahl)" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200">
+                            <input id="social-ig-token" type="password" placeholder="Access Token (leer = behalten)" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200">
+                            <p id="social-ig-status" class="text-slate-500"></p>
+                        </div>
+                        <div class="border border-slate-800 rounded-2xl p-4 space-y-2">
+                            <p class="font-bold text-white">🎵 TikTok</p>
+                            <p class="text-slate-400">Content Posting API: Ohne TikTok-Audit der App sind Posts nur privat sichtbar, öffentlich erst nach bestandenem Audit.</p>
+                            <input id="social-tt-handle" placeholder="@gemeinde" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200">
+                            <input id="social-tt-token" type="password" placeholder="Access Token (leer = behalten)" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200">
+                            <p id="social-tt-status" class="text-slate-500"></p>
+                        </div>
+                        <div class="border border-slate-800 rounded-2xl p-4 space-y-2">
+                            <p class="font-bold text-white">🎧 Podcast (Spotify, Apple & Co.)</p>
+                            <p class="text-slate-400">Spotify hat keine Upload-API: PreachCut erzeugt MP3 + RSS-Feed. Feed einmalig bei Spotify for Creators einreichen, neue Folgen erscheinen dann automatisch. Dafür müssen MP3s + Feed unter der Basis-URL öffentlich erreichbar sein (z. B. Gemeinde-Webspace).</p>
+                            <input id="social-pod-title" placeholder="Podcast-Titel, z. B. Predigten der Christus Gemeinde" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200">
+                            <input id="social-pod-author" placeholder="Autor/Gemeinde" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200">
+                            <input id="social-pod-base" placeholder="Öffentliche Basis-URL, z. B. https://cg-fellbach.de/podcast" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200">
+                            <input id="social-spotify-url" placeholder="Spotify-Show-Link (nach Einreichung)" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200">
+                        </div>
+                        <button type="button" onclick="saveSocialSettings()" class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl">Konten speichern</button>
+                        <p id="social-save-status" class="text-slate-500"></p>
+                    </div>
                 </div>
                 <div class="settings-tab-panel" data-panel="general">
                     <h3 class="text-base font-bold text-white">⚙️ Allgemein</h3>
@@ -535,6 +567,18 @@
             </div>
             <div id="final-banner" class="hidden rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4">
                 <p class="text-sm font-bold text-emerald-200">✅ Finale Version in hoher Qualität ist fertig – bereit für den Upload.</p>
+            </div>
+
+            <div class="rounded-2xl border border-slate-800 p-4 space-y-3">
+                <p class="text-sm font-bold text-white">🚀 Auch veröffentlichen auf</p>
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" onclick="publishSocial('tiktok')" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl">🎵 TikTok (Short)</button>
+                    <button type="button" onclick="publishSocial('instagram')" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl">📸 Instagram Reel</button>
+                    <button type="button" onclick="exportPodcast()" class="px-4 py-2 bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold rounded-xl">🎧 Podcast-Folge (MP3 + RSS für Spotify)</button>
+                    <button type="button" onclick="copySocialCaption()" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold rounded-xl">✍️ Caption + Hashtags kopieren</button>
+                </div>
+                <input id="social-public-url" placeholder="Für Instagram: öffentliche HTTPS-URL des Shorts (Meta lädt von dort)" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
+                <p id="social-publish-status" class="text-[11px] text-slate-500"></p>
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
@@ -1306,6 +1350,70 @@
                 box.append(img, title, desc, chips, apply, save);
                 wrap.appendChild(box);
             });
+        }
+
+        async function loadSocialSettings() {
+            try {
+                const data = await apiJson('/api/social-settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+                const so = data.social || {};
+                document.getElementById('social-ig-handle').value = so.instagram_handle || '';
+                document.getElementById('social-ig-id').value = so.instagram_user_id || '';
+                document.getElementById('social-tt-handle').value = so.tiktok_handle || '';
+                document.getElementById('social-pod-title').value = so.podcast_title || '';
+                document.getElementById('social-pod-author').value = so.podcast_author || '';
+                document.getElementById('social-pod-base').value = so.podcast_base_url || '';
+                document.getElementById('social-spotify-url').value = so.spotify_show_url || '';
+                document.getElementById('social-ig-status').textContent = so.instagram_connected ? '✓ Verknüpft' : 'Noch nicht verknüpft';
+                document.getElementById('social-tt-status').textContent = so.tiktok_connected ? '✓ Verknüpft' : 'Noch nicht verknüpft';
+            } catch (e) { /* egal */ }
+        }
+
+        async function saveSocialSettings() {
+            const body = {
+                instagram_handle: document.getElementById('social-ig-handle').value.trim(),
+                instagram_user_id: document.getElementById('social-ig-id').value.trim(),
+                instagram_access_token: document.getElementById('social-ig-token').value.trim(),
+                tiktok_handle: document.getElementById('social-tt-handle').value.trim(),
+                tiktok_access_token: document.getElementById('social-tt-token').value.trim(),
+                podcast_title: document.getElementById('social-pod-title').value.trim(),
+                podcast_author: document.getElementById('social-pod-author').value.trim(),
+                podcast_base_url: document.getElementById('social-pod-base').value.trim(),
+                spotify_show_url: document.getElementById('social-spotify-url').value.trim(),
+            };
+            const data = await apiJson('/api/social-settings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+            document.getElementById('social-save-status').textContent = '✓ Gespeichert (Tokens nur lokal).';
+            loadSocialSettings();
+        }
+
+        async function publishSocial(platform) {
+            const status = document.getElementById('social-publish-status');
+            status.textContent = 'Veröffentliche auf ' + platform + ' …';
+            try {
+                const data = await apiJson('/api/publish-social', {
+                    method: 'POST', headers: {'Content-Type':'application/json'},
+                    body: JSON.stringify({ sid: SID, platform, public_url: document.getElementById('social-public-url').value.trim() }),
+                    timeoutMs: 300000
+                });
+                status.textContent = '✓ Veröffentlicht auf ' + platform + (data.result?.note ? ' · ' + data.result.note : '');
+            } catch (e) { status.textContent = ''; showCaughtError('Veröffentlichen fehlgeschlagen: ', e); }
+        }
+
+        async function exportPodcast() {
+            const status = document.getElementById('social-publish-status');
+            status.textContent = 'Podcast-Folge wird erstellt (MP3 + RSS) …';
+            try {
+                const data = await apiJson('/api/podcast-export', {
+                    method: 'POST', headers: {'Content-Type':'application/json'},
+                    body: JSON.stringify({ sid: SID }), timeoutMs: 300000
+                });
+                status.innerHTML = '✓ Podcast-Folge fertig: <a class="underline" href="/output/' + data.result.mp3 + '">MP3</a> · <a class="underline" href="/output/' + data.result.feed + '">RSS-Feed</a> (' + data.result.episodes + ' Folge(n)). MP3 + Feed auf den Webspace legen, Feed bei Spotify for Creators einreichen.';
+            } catch (e) { status.textContent = ''; showCaughtError('Podcast-Export fehlgeschlagen: ', e); }
+        }
+
+        async function copySocialCaption() {
+            const data = await apiJson('/api/social-caption', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ sid: SID }) });
+            await navigator.clipboard.writeText(data.instagram);
+            document.getElementById('social-publish-status').textContent = '✓ Caption + Hashtags kopiert.';
         }
 
         async function saveYoutubeChannel() {
@@ -2705,6 +2813,7 @@
                 document.getElementById('brand-verse-status').textContent = brand.verse_template_file ? `Aktiv: ${brand.verse_template_file}` : 'Keine Vorlage hinterlegt';
                 document.getElementById('brand-thumb-status').textContent = brand.thumbnail_template_file ? `Aktiv: ${brand.thumbnail_template_file}` : 'Keine Vorlage hinterlegt';
                 document.getElementById('brand-website').value = brand.website_url || '';
+                loadSocialSettings();
                 const ytField = document.getElementById('brand-youtube');
                 if (ytField) ytField.value = brand.youtube_url || '';
                 if (!lastBrandingDetected) {
