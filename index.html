@@ -409,6 +409,17 @@
                         <div class="border border-slate-800 rounded-2xl p-4 space-y-2">
                             <p class="font-bold text-white">🎧 Podcast (Spotify, Apple & Co.)</p>
                             <p class="text-slate-400">Spotify hat keine Upload-API: PreachCut erzeugt MP3 + RSS-Feed. Feed einmalig bei Spotify for Creators einreichen, neue Folgen erscheinen dann automatisch. Dafür müssen MP3s + Feed unter der Basis-URL öffentlich erreichbar sein (z. B. Gemeinde-Webspace).</p>
+                            <details class="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+                                <summary class="cursor-pointer font-bold text-indigo-300">💡 So geht's mit Spotify for Creators (kostenlos)</summary>
+                                <ol class="list-decimal ml-5 mt-2 space-y-1.5 text-slate-300">
+                                    <li><b>Einmalig:</b> Auf <a class="underline text-indigo-300" href="https://creators.spotify.com" target="_blank" rel="noopener">creators.spotify.com</a> mit dem Spotify-Konto der Gemeinde anmelden und eine neue Show anlegen (Name, Beschreibung, Cover-Bild quadratisch, mind. 1400×1400).</li>
+                                    <li><b>Erste Folge:</b> In PreachCut in der Review auf „🎧 Podcast-Folge (MP3 + RSS)“ klicken, MP3 herunterladen und bei Spotify for Creators als Folge hochladen (Titel/Beschreibung aus PreachCut übernehmen).</li>
+                                    <li><b>Veröffentlichen:</b> Folge bei Spotify freigeben – sie erscheint auf Spotify. Unter „Einstellungen → Verfügbarkeit“ findest du den RSS-Feed deiner Show.</li>
+                                    <li><b>Apple & Co. (einmalig):</b> Denselben RSS-Feed bei Apple Podcasts Connect, Amazon Music und Pocket Casts einreichen. Danach erscheinen neue Folgen dort automatisch, sobald du sie bei Spotify hochlädst.</li>
+                                    <li><b>Jede Woche:</b> Predigt in PreachCut fertig machen → MP3 erstellen → bei Spotify for Creators hochladen. Dauert ca. 2 Minuten. Eine Upload-API gibt es bei Spotify nicht, deshalb dieser manuelle Schritt.</li>
+                                    <li><b>Optional:</b> Den Link zu deiner Spotify-Show unten eintragen, dann taucht er in Endcard/Beschreibung auf.</li>
+                                </ol>
+                            </details>
                             <input id="social-pod-title" placeholder="Podcast-Titel, z. B. Predigten der Christus Gemeinde" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200">
                             <input id="social-pod-author" placeholder="Autor/Gemeinde" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200">
                             <input id="social-pod-base" placeholder="Öffentliche Basis-URL, z. B. https://cg-fellbach.de/podcast" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-slate-200">
@@ -528,7 +539,15 @@
                 </div>
                 <div class="space-y-3">
                     <select id="audio-language-select" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-slate-200"></select>
-                    <input type="text" id="custom-tags-input" value="Merksatz, Punkt, Gedanke" placeholder="Analyse-Hinweise (nur für Erkennung)" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-slate-200">
+                    <div class="bg-slate-900 border border-slate-700 rounded-xl p-2.5 space-y-2">
+                        <p class="text-[11px] font-bold text-slate-300">🏷️ Analyse-Tags <span class="font-normal text-slate-500">(Schlagwörter, die gesucht werden)</span></p>
+                        <div id="tag-chips" class="flex flex-wrap gap-1.5"></div>
+                        <div class="flex gap-1.5">
+                            <input type="text" id="tag-new-input" placeholder="Neues Schlagwort" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200">
+                            <button type="button" onclick="addAnalysisTag()" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg">＋</button>
+                        </div>
+                    </div>
+                    <input type="text" id="analysis-hints-input" placeholder="Weitere Hinweise für die KI (optional)" class="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-xs text-slate-200">
                     <button id="preflight-btn" onclick="runPreflight()" class="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-white font-semibold rounded-xl text-xs">🎙️ Aufnahme prüfen (Ton · Licht · Gesicht)</button>
                     <div id="preflight-result" class="hidden text-xs space-y-1.5 bg-slate-950/60 border border-slate-800 rounded-xl p-3"></div>
                     <button id="start-analysis-btn" onclick="startSelectedMode()" disabled class="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-sm">Mit Agent starten</button>
@@ -684,6 +703,11 @@
                 </div>
                 <input id="social-public-url" placeholder="Für Instagram: öffentliche HTTPS-URL des Shorts (Meta lädt von dort)" class="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-xs text-slate-200">
                 <p id="social-publish-status" class="text-[11px] text-slate-500"></p>
+                <audio id="podcast-player" controls class="hidden w-full"></audio>
+                <details class="text-[11px] text-slate-400">
+                    <summary class="cursor-pointer text-indigo-300 font-semibold">💡 Wie lade ich die MP3 bei Spotify hoch?</summary>
+                    <p class="mt-1.5 leading-relaxed">MP3 oben herunterladen, auf <a class="underline text-indigo-300" href="https://creators.spotify.com" target="_blank" rel="noopener">creators.spotify.com</a> anmelden, deine Show öffnen, „Neue Folge“ → MP3 hochladen, Titel/Beschreibung aus PreachCut übernehmen, veröffentlichen. Apple & Co. bekommen die Folge automatisch über den RSS-Feed deiner Show (einmalig dort einreichen – Anleitung in Einstellungen → Veröffentlichung → Podcast).</p>
+                </details>
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
@@ -1677,6 +1701,9 @@
                     method: 'POST', headers: {'Content-Type':'application/json'},
                     body: JSON.stringify({ sid: SID }), timeoutMs: 300000
                 });
+                const player = document.getElementById('podcast-player');
+                player.src = '/output/' + data.result.mp3;
+                player.classList.remove('hidden');
                 status.innerHTML = '✓ Podcast-Folge fertig: <a class="underline" href="/output/' + data.result.mp3 + '">MP3</a> · <a class="underline" href="/output/' + data.result.feed + '">RSS-Feed</a> (' + data.result.episodes + ' Folge(n)). MP3 + Feed auf den Webspace legen, Feed bei Spotify for Creators einreichen.';
             } catch (e) { status.textContent = ''; showCaughtError('Podcast-Export fehlgeschlagen: ', e); }
         }
@@ -2085,7 +2112,7 @@
                         (data.active_speaker === m.name ? '  ·  aktiv' : '');
                     btn.onclick = async () => {
                         await apiJson('/api/team', { method: 'POST', headers: {'Content-Type':'application/json'},
-                            body: JSON.stringify({ action: 'apply', name: m.name }) });
+                            body: JSON.stringify({ action: 'apply', name: m.name }) }).then(r => { if (r.analysis_tags?.length) { analysisTags = r.analysis_tags; renderTagChips(); } });
                         closeSpeakerDialog();
                     };
                     box.appendChild(btn);
@@ -2105,6 +2132,40 @@
             await apiJson('/api/team', { method: 'POST', headers: {'Content-Type':'application/json'},
                 body: JSON.stringify({ action: 'create_from_face', sid: SID, name }) });
             closeSpeakerDialog();
+        }
+
+
+        let analysisTags = ['Merksatz', 'Punkt', 'Gedanke'];
+        function renderTagChips() {
+            const box = document.getElementById('tag-chips');
+            if (!box) return;
+            box.innerHTML = '';
+            analysisTags.forEach((tag, i) => {
+                const chip = document.createElement('span');
+                chip.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-500/20 text-indigo-200 text-xs font-semibold';
+                chip.textContent = tag;
+                const x = document.createElement('button');
+                x.type = 'button'; x.textContent = '×'; x.title = 'Tag entfernen';
+                x.className = 'text-indigo-300 hover:text-white font-bold';
+                x.onclick = () => { analysisTags.splice(i, 1); renderTagChips(); saveAnalysisTags(); };
+                chip.appendChild(x);
+                box.appendChild(chip);
+            });
+            if (!analysisTags.length) box.innerHTML = '<span class="text-[11px] text-slate-500">Keine Tags – nur Bibelstellen werden gesucht.</span>';
+        }
+        async function saveAnalysisTags() {
+            try {
+                await apiJson('/api/settings', { method: 'POST', headers: {'Content-Type':'application/json'},
+                    body: JSON.stringify({ analysis_tags: analysisTags,
+                        analysis_hints: document.getElementById('analysis-hints-input')?.value || '' }) });
+            } catch (e) { /* lokal weiter */ }
+        }
+        function addAnalysisTag() {
+            const input = document.getElementById('tag-new-input');
+            const tag = input.value.trim();
+            if (tag && !analysisTags.includes(tag)) analysisTags.push(tag);
+            input.value = '';
+            renderTagChips(); saveAnalysisTags();
         }
 
         function setupDropzone() {
@@ -3012,7 +3073,7 @@
                     body: JSON.stringify({
                         sid: SID, jid,
                         language: document.getElementById('audio-language-select').value,
-                        custom_tags: document.getElementById('custom-tags-input').value.trim()
+                        custom_tags: analysisTags.join(', ')
                     })
                 });
                 if (!startInFlight) return; // während des Starts abgebrochen
@@ -3076,7 +3137,7 @@
                             body: JSON.stringify({
                                 sid: SID, jid,
                                 language: document.getElementById('audio-language-select').value,
-                                custom_tags: document.getElementById('custom-tags-input').value.trim(),
+                                custom_tags: analysisTags.join(', '),
                                 pause_for_checkpoints: document.getElementById('agent-checkpoints-toggle').checked
                             })
                         });
@@ -3320,6 +3381,9 @@
 
         async function loadInitial() {
             setupDropzone();
+            renderTagChips();
+            document.getElementById('analysis-hints-input')?.addEventListener('change', saveAnalysisTags);
+            document.getElementById('tag-new-input')?.addEventListener('keydown', e => { if (e.key === 'Enter') addAnalysisTag(); });
             restoreSessionState();
             try {
                 // Server kann beim Start noch hochfahren (oder der Tab ist
@@ -3345,6 +3409,8 @@
                     sel.appendChild(o);
                 });
                 const st = setData.settings || {};
+                if (Array.isArray(st.analysis_tags)) { analysisTags = st.analysis_tags; renderTagChips(); }
+                document.getElementById('analysis-hints-input').value = st.analysis_hints || '';
                 autoScrollEnabled = st.auto_scroll_enabled !== false;
                 document.getElementById('set-autoscroll').checked = autoScrollEnabled;
                 document.getElementById('set-ai-highlights').checked = st.ai_highlights_enabled !== false;

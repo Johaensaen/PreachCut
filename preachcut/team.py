@@ -27,13 +27,16 @@ def team_status():
             "pin_set": bool(data.get("review_pin_hash"))}
 
 
-def add_profile(name, dictionary=""):
+def add_profile(name, dictionary="", tags=None):
     name = (name or "").strip()[:60]
     if not name:
         raise ValueError("Name fehlt.")
     data = _load()
     profiles = [p for p in data.get("profiles", []) if p.get("name") != name]
-    profiles.append({"name": name, "dictionary": (dictionary or "").strip()[:500]})
+    if tags is None:
+        tags = get_settings().get("analysis_tags") or []
+    profiles.append({"name": name, "dictionary": (dictionary or "").strip()[:500],
+                     "tags": [str(t).strip()[:40] for t in tags if str(t).strip()][:20]})
     data["profiles"] = profiles
     _save(data)
     return team_status()
@@ -60,9 +63,13 @@ def apply_profile(name):
             words.append(w)
     if profile["name"] not in words:
         words.append(profile["name"])
-    save_settings({"speaker_name": profile["name"],
-                   "dictionary_words": ", ".join(words)})
-    return {"ok": True, "speaker_name": profile["name"]}
+    update = {"speaker_name": profile["name"],
+              "dictionary_words": ", ".join(words)}
+    if profile.get("tags"):
+        update["analysis_tags"] = profile["tags"]
+    save_settings(update)
+    return {"ok": True, "speaker_name": profile["name"],
+            "analysis_tags": profile.get("tags") or []}
 
 
 def set_review_pin(pin):

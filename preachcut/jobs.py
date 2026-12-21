@@ -630,7 +630,9 @@ def run_agent_workflow_job(p):
     pause_for_checkpoints = p.get("pause_for_checkpoints", settings.get("agent_pause_for_checkpoints", True))
     plan = load_session_plan(sid)
     words_file = d / "words.json"
-    custom_tags = p.get("custom_tags") or "Merksatz, Punkt, Gedanke"
+    custom_tags = p.get("custom_tags")
+    if custom_tags is None:
+        custom_tags = ", ".join(settings.get("analysis_tags") or [])
     try:
         src = next(d.glob("video.*"), None)
         if src and (not words_file.exists() or not plan.get("segments")):

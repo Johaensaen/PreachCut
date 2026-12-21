@@ -87,6 +87,8 @@ DEFAULT_SETTINGS = {
     "preview_first_enabled": True,
     "speaker_name": "",
     "dictionary_words": "",
+    "analysis_tags": ["Merksatz", "Punkt", "Gedanke"],
+    "analysis_hints": "",
     "speaker_lower_third_enabled": True,
     "logo_corner_enabled": False,
     "notifications": {
