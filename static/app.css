@@ -253,9 +253,7 @@ button:disabled {
 @keyframes agent-stretch-right { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-52deg); } }
 .agent-avatar[data-stage="wake"] .agent-bot-mouth { animation: agent-yawn 1.6s ease-in-out infinite; transform-origin: 50px 63px; }
 @keyframes agent-yawn { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(.72, 1.9); } }
-/* Untersuchen: Lupe wandert suchend */
-.agent-avatar[data-stage="upload"] .prop-upload { animation: agent-scan 2.6s ease-in-out infinite; }
-@keyframes agent-scan { 0%, 100% { transform: translate(0, 0) rotate(0); } 30% { transform: translate(-7px, -5px) rotate(-7deg); } 65% { transform: translate(3px, 4px) rotate(6deg); } }
+/* Untersuchen: Lupe/Wolke neben dem Roboter bleibt ruhig stehen (kein Wackeln) */
 .agent-avatar[data-stage="upload"] .arm-right { transform: rotate(-24deg); }
 /* Anhören: Kopf nickt im Takt, Noten schweben */
 .agent-avatar[data-stage="analyze"] .agent-bot { animation: agent-nod 1.15s ease-in-out infinite; }
@@ -263,11 +261,8 @@ button:disabled {
 .agent-note { animation: agent-note-float 2.2s ease-in-out infinite; }
 .note-b { animation-delay: 1.1s; }
 @keyframes agent-note-float { 0%, 100% { transform: translateY(0); opacity: .75; } 50% { transform: translateY(-5px); opacity: 1; } }
-/* Sortieren: Klemmbrett wippt, Arm zeigt darauf */
-.agent-avatar[data-stage="plan"] .prop-plan { animation: agent-clipboard 2s ease-in-out infinite; }
-@keyframes agent-clipboard { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(2.5deg) translateY(-2px); } }
-.agent-avatar[data-stage="plan"] .arm-left { animation: agent-point 2s ease-in-out infinite; }
-@keyframes agent-point { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(18deg); } }
+/* Sortieren: Klemmbrett bleibt ruhig stehen, Arm zeigt fest darauf (kein Wippen) */
+.agent-avatar[data-stage="plan"] .arm-left { transform: rotate(18deg); }
 /* Schneiden: Arm führt die Schere mit */
 .agent-avatar[data-stage="render"] .arm-right { animation: agent-cut-arm 1.1s ease-in-out infinite; }
 @keyframes agent-cut-arm { 0%, 100% { transform: rotate(-16deg); } 50% { transform: rotate(-30deg); } }
@@ -371,7 +366,6 @@ button:disabled {
 }
 
 @keyframes agent-celebrate { 0% { transform: scale(.92); } 55% { transform: scale(1.08) translateY(-4px); } 100% { transform: scale(1); } }
-@keyframes agent-bell { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(18deg); } 75% { transform: rotate(-18deg); } }
 @keyframes agent-spin { to { transform: rotate(360deg); } }
 /* Wischen mit Pause: Schein ist in der Pause komplett außerhalb der Karte */
 @keyframes agent-stage-shine {

@@ -2303,6 +2303,13 @@
 
         let lastAgentStage = null;
         function setAgentStage(stage, speech, detail) {
+            const stageBtnText = { wake: 'Agent startet …', upload: 'Video wird entgegengenommen …',
+                analyze: 'Predigt wird angehört …', plan: 'Plan wird sortiert …',
+                render: 'Langversion & Short werden geschnitten …', finish: 'Thumbnail & Review werden vorbereitet …' };
+            const startBtn = document.getElementById('start-analysis-btn');
+            if (startBtn && startInFlight && stageBtnText[stage]) {
+                startBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> ' + stageBtnText[stage];
+            }
             const stageChanged = stage !== lastAgentStage;
             lastAgentStage = stage;
             document.getElementById('agent-avatar').dataset.stage = stage;
@@ -2433,7 +2440,7 @@
             btn.setAttribute('aria-busy', 'true');
             btn.classList.add('is-starting');
             btn.innerHTML = isAgent
-                ? '<i class="fa-solid fa-spinner fa-spin"></i> Agent wird geweckt …'
+                ? '<i class="fa-solid fa-spinner fa-spin"></i> Agent startet …'
                 : '<i class="fa-solid fa-spinner fa-spin"></i> Wird gestartet …';
 
             const progSec = document.getElementById('ai-progress-section');

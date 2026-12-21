@@ -622,7 +622,7 @@ def build_short_captions_ass(session_dir, clip_start, clip_dur, hook_title=""):
             + " ".join(parts))
     if not events:
         return None
-    ass_path = Path(session_dir) / "short_captions.ass"
+    ass_path = Path(session_dir) / f"short_captions_{int(clip_start * 10)}.ass"
     ass_path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
     return ass_path
 

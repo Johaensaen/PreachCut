@@ -181,6 +181,27 @@ def analyze(p):
     max_chars = int(get_brand().get("short_overlay", {}).get("max_chars_per_part", 115))
     try:
         words_file = d / "words.json"
+        # Transkript-Cache: gleiche Aufnahme (Größe + Anfang/Ende-Hash)
+        # nicht erneut transkribieren – spart bei Neustart/Wiederholung Minuten.
+        cache_file = None
+        try:
+            import hashlib
+            vp = next(d.glob("video.*"), None)
+            if vp and not p.get("force_retranscribe", False):
+                h = hashlib.sha256()
+                with open(vp, "rb") as fh:
+                    h.update(fh.read(1024 * 1024))
+                    fh.seek(max(0, vp.stat().st_size - 1024 * 1024))
+                    h.update(fh.read(1024 * 1024))
+                key = f"{vp.stat().st_size}-{h.hexdigest()[:24]}-{lang_code}"
+                cache_dir = WORK / "transcript_cache"
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                cache_file = cache_dir / f"{key}.json"
+                if not words_file.exists() and cache_file.exists():
+                    words_file.write_text(cache_file.read_text(encoding="utf-8"), encoding="utf-8")
+                    job["msg"] = "Transkript aus Cache geladen – keine neue Transkription nötig."
+        except Exception:
+            cache_file = None
         if words_file.exists() and not p.get("force_retranscribe", False):
             job["msg"] = get_msg(ui_lang, "loading_prev")
             all_word_objs = json.loads(words_file.read_text(encoding="utf-8"))
@@ -213,6 +234,11 @@ def analyze(p):
                 job["pct"] = min(88, round(88 * sg.end / max(info.duration, 1)))
                 job["msg"] = get_msg(ui_lang, "detecting", min=int(sg.end // 60), total=int(info.duration // 60))
             words_file.write_text(json.dumps(all_word_objs, ensure_ascii=False), encoding="utf-8")
+            try:
+                if cache_file:
+                    cache_file.write_text(words_file.read_text(encoding="utf-8"), encoding="utf-8")
+            except Exception:
+                pass
 
         raw_refs = find_refs(words, lang_config, p.get("custom_tags", ""))
         video_path = next(d.glob("video.*"), None)
@@ -379,15 +405,20 @@ def process(p):
                                     "start_sec": None, "end_sec": None, "score": None,
                                     "score_reasons": []})
         else:
-            span = 16.0 / len(picked)
-            for idx, cand in enumerate(picked):
-                start_pct = 76 + int(span * idx)
-                end_pct = 76 + int(span * (idx + 1))
+            # Shorts parallel rendern (FFmpeg-Prozesse laufen nebeneinander,
+            # besonders mit Hardware-Encoder ein großer Zeitgewinn).
+            from concurrent.futures import ThreadPoolExecutor
+            job["msg"] = f"Rendere {len(picked)} Shorts parallel …"
+            def _render_one(idx_cand):
+                idx, cand = idx_cand
                 out_i = OUT / f"Sermon_Short_{idx + 1}_9x16{suffix}.mp4"
-                job["msg"] = f"Rendere Short {idx + 1} von {len(picked)}: {cand.get('label') or 'Highlight'}"
-                render_short_clip(src, d, out_i, cand, total_dur, job, ui_lang, start_pct, end_pct, preview=preview)
-                if idx == 0:
-                    shutil.copy(str(out_i), str(out_short))
+                render_short_clip(src, d, out_i, cand, total_dur, job, ui_lang, 76, 92, preview=preview)
+                return idx, out_i
+            with ThreadPoolExecutor(max_workers=min(3, len(picked))) as pool:
+                results = dict(pool.map(_render_one, enumerate(picked)))
+            if results.get(0):
+                shutil.copy(str(results[0]), str(out_short))
+            for idx, cand in enumerate(picked):
                 rendered_shorts.append({
                     "file": out_i.name,
                     "label": cand.get("label") or "Highlight",
@@ -405,7 +436,11 @@ def process(p):
         plan["rendered_shorts"] = rendered_shorts
         plan["preview_render"] = preview
         plan["preview_files"] = {"long": out_main.name, "short": out_short.name} if preview else None
-        has_thumb = extract_best_thumbnail(src, out_thumb, job=job)
+        # Sprecher-Ausschnitt wiederverwenden statt bei jedem Render
+        # (Vorschau + final) erneut 220 Stellen zu prüfen.
+        has_thumb = out_thumb.exists() and out_thumb.stat().st_size > 0
+        if not has_thumb:
+            has_thumb = extract_best_thumbnail(src, out_thumb, job=job)
         plan["subtitles"] = srt_path.name if srt_path else None
         if preview:
             # QC erst am finalen Render – 480p würde sonst zu Recht warnen.
