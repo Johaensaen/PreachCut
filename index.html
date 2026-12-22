@@ -2593,9 +2593,13 @@
                 const longVideo = document.getElementById('agent-preview-long-video');
                 const shortVideo = document.getElementById('agent-preview-short-video');
                 showVideoFrame(longVideo); showVideoFrame(shortVideo);
-                longVideo.src = `/output/Sermon_Longversion_16x9${suffix}.mp4?t=${ts}`;
+                longVideo.src = `/output/${plan?.preview_files?.long || `Sermon_Longversion_16x9${suffix}.mp4`}?t=${ts}`;
                 const firstShort = plan?.rendered_shorts?.[0]?.file;
                 shortVideo.src = firstShort ? `/output/${firstShort}?t=${ts}` : `/output/Sermon_Highlight_Short_9x16${suffix}.mp4?t=${ts}`;
+                [longVideo, shortVideo].forEach(v => {
+                    let tries = 0;
+                    v.onerror = () => { if (++tries <= 4) setTimeout(() => { v.src = v.src.split('&retry=')[0] + '&retry=' + tries; v.load(); }, 2000); };
+                });
             }
             document.getElementById('agent-preview-thumb').src = `/output/Sermon_Thumbnail_Custom.jpg?inline=1&t=${ts}`;
             document.getElementById('preview-banner').classList.toggle('hidden', !currentPlanIsPreview);
@@ -2968,7 +2972,7 @@
                 document.getElementById('cancel-main-job-btn').classList.remove('hidden');
                 document.getElementById('dismiss-progress-btn').classList.add('hidden');
             }
-            scrollToSectionWithMargin(progSec);
+            document.getElementById('sticky-progress').classList.remove('hidden');
 
             const MAX_RETRIES = 12;
             let failures = 0;
@@ -3074,6 +3078,9 @@
                     const pct = Math.round(data.pct || 0);
                     document.getElementById('ai-progress-bar').style.width = pct + '%';
                     document.getElementById('ai-status-percent').textContent = pct + '%';
+                    document.getElementById('sticky-progress-bar').style.width = pct + '%';
+                    document.getElementById('sticky-progress-pct').textContent = pct + '%';
+                    document.getElementById('sticky-progress-label').textContent = data.msg || 'Läuft …';
                     if (options.agent) {
                         document.getElementById('ai-status-title').textContent = 'Agent arbeitet';
                         updateAgentFromJob(data);
@@ -3085,6 +3092,7 @@
                         document.getElementById('ai-status-title').textContent = data.msg || '...';
                     }
                     if (data.state === 'done' || data.state === 'error' || data.state === 'cancelled') {
+                        document.getElementById('sticky-progress').classList.add('hidden');
                         mainInterval = null;
                         jobRunning = false;
                         updateQrToggleState();
@@ -3626,5 +3634,12 @@
 
         loadInitial();
     </script>
+        <div id="sticky-progress" class="hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-950/95 border-t border-slate-800 px-4 py-2.5">
+            <div class="max-w-6xl mx-auto flex items-center gap-3">
+                <span id="sticky-progress-label" class="text-xs font-bold text-slate-200 truncate">Läuft …</span>
+                <div class="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden"><div id="sticky-progress-bar" class="bg-indigo-500 h-full w-0 transition-all duration-300"></div></div>
+                <span id="sticky-progress-pct" class="text-xs font-bold text-slate-300">0%</span>
+            </div>
+        </div>
 </body>
 </html>

@@ -300,12 +300,15 @@ def get_brand():
             needs_bg = needs_bg or bs < 0.45 or hue_gap > 0.06
         if primary and needs_bg:
             h, sat, val = colorsys.rgb_to_hsv(*(c / 255 for c in primary))
-            if val < 0.38:
-                # Primärfarbe schon dunkel: heller Hintergrund (helle
+            if val < 0.30:
+                # Primärfarbe schon sehr dunkel: heller Hintergrund (helle
                 # Abstufung derselben Farbe) + dunkle Schrift, damit der
-                # Kontrast hoch bleibt statt dunkel auf dunkel.
+                # Kontrast hoch bleibt statt dunkel auf dunkel. Schrift
+                # farblich aufgefrischt, falls Primärfarbe matschig ist.
                 r, g, b = colorsys.hsv_to_rgb(h, min(0.18, sat * 0.4), 0.94)
-                colors["short_fg"] = "#{:02X}{:02X}{:02X}".format(*primary)
+                fr, fg_, fb = colorsys.hsv_to_rgb(h, max(0.55, sat), max(0.32, val))
+                colors["short_fg"] = "#{:02X}{:02X}{:02X}".format(
+                    int(fr * 255), int(fg_ * 255), int(fb * 255))
             else:
                 # Dunkle, satte Abstufung (wie dunkles Petrol/Grün),
                 # kein Matsch: Sättigung anheben, Helligkeit senken.
