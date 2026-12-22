@@ -144,6 +144,8 @@ def generate_custom_thumbnail_job(p):
         best_scene = OUT / "Sermon_Thumbnail_Best_Scene.jpg"
         if p.get("force_new_scene"):
             best_scene.unlink(missing_ok=True)
+        if p.get("moment_file") and (OUT / Path(p["moment_file"]).name).exists():
+            shutil.copy(str(OUT / Path(p["moment_file"]).name), str(best_scene))
         if p.get("use_profile_photo"):
             from .team import active_profile_photo
             photo = active_profile_photo()
@@ -152,7 +154,9 @@ def generate_custom_thumbnail_job(p):
         if not best_scene.exists():
             v_files = list(d.glob("video.*"))
             if v_files:
-                extract_best_thumbnail(v_files[0], best_scene, job=job)
+                result = extract_best_thumbnail(v_files[0], best_scene, job=job, moments_dir=OUT)
+                if isinstance(result, list):
+                    p["_thumbnail_moments"] = result
         if not best_scene.exists():
             # Kein passender Moment im Video: Backup-Bild aus dem Profil
             from .team import active_profile_photo
@@ -175,11 +179,14 @@ def generate_custom_thumbnail_job(p):
             best_scene, OUT, p.get("thumb_title") or "Predigt",
             ref=first_ref, tpl_path=tpl_path)
         shutil.copy(str(OUT / variants[0]["file"]), str(out_custom))
+        if p.get("_thumbnail_moments"):
+            plan["thumbnail_moments"] = p["_thumbnail_moments"]
         plan["thumbnail_variants"] = variants
         plan["thumbnail_selected"] = variants[0]["file"]
         save_session_plan(sid, plan)
         job.update(state="done", pct=100, msg=get_msg(ui_lang, "thumb_done"),
-                   thumbnail=out_custom.name, thumbnail_variants=variants)
+                   thumbnail=out_custom.name, thumbnail_variants=variants,
+                   thumbnail_moments=plan.get("thumbnail_moments") or [])
     except Exception as e:
         if job.get("state") != "cancelled":
             _mark_job_error(job, "Thumbnail-Erstellung")
@@ -463,8 +470,12 @@ def process(p):
         # Sprecher-Ausschnitt wiederverwenden statt bei jedem Render
         # (Vorschau + final) erneut 220 Stellen zu prüfen.
         has_thumb = out_thumb.exists() and out_thumb.stat().st_size > 0
-        if not has_thumb:
-            has_thumb = extract_best_thumbnail(src, out_thumb, job=job)
+        moments_exist = (OUT / "Sermon_Thumbnail_Moment_1.jpg").exists()
+        if not has_thumb or not moments_exist:
+            result = extract_best_thumbnail(src, out_thumb, job=job, moments_dir=OUT)
+            has_thumb = bool(result)
+            if isinstance(result, list):
+                plan["thumbnail_moments"] = result
         plan["subtitles"] = srt_path.name if srt_path else None
         if preview:
             # QC erst am finalen Render – 480p würde sonst zu Recht warnen.

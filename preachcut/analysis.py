@@ -371,7 +371,7 @@ def _score_thumbnail_face(face, frame_w, frame_h):
     return score
 
 
-def extract_best_thumbnail(video_path, output_image_path, job=None):
+def extract_best_thumbnail(video_path, output_image_path, job=None, moments_dir=None):
     """Einladenden Sprecher-Ausschnitt fürs Thumbnail finden.
 
     Früher gewann fast nur die Schärfe – so landete gern ein Moment im
@@ -402,6 +402,7 @@ def extract_best_thumbnail(video_path, output_image_path, job=None):
         # Viele Kandidaten: Der einladende Moment ist selten der erste.
         step = max(1, (end_f - start_f) // 220)
         best_score, best_frame, best_face, fallback_frame = -1.0, None, None, None
+        moment_candidates = []  # (score, frame_no, frame, face) für Auswahl
         scale = 640.0 / width
         small_h = max(1, int(height * scale))
         for idx, frame_no in enumerate(range(start_f, end_f, step)):
@@ -457,6 +458,10 @@ def extract_best_thumbnail(video_path, output_image_path, job=None):
             if fx0 < width * 0.02 or fx0 + fw0 > width * 0.98:
                 face_score -= 20.0
             score = face_score + sharpness + light_score + eye_score
+            if moments_dir is not None:
+                moment_candidates.append((score, frame_no, frame.copy(), face_box))
+                moment_candidates.sort(key=lambda c: -c[0])
+                del moment_candidates[14:]
             if score > best_score:
                 best_score, best_frame, best_face = score, frame.copy(), face_box
         cap.release()
@@ -478,6 +483,31 @@ def extract_best_thumbnail(video_path, output_image_path, job=None):
                 y0 = int(max(0, fy - fh * 0.25))
             chosen = chosen[y0:int(y0 + crop_h), x0:int(x0 + crop_w)]
         cv2.imwrite(str(output_image_path), chosen, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
+        if moments_dir is not None:
+            # 4 beste, zeitlich getrennte Momente zur Auswahl in der Review
+            picked = []
+            for score, frame_no, cand_frame, cand_face in moment_candidates:
+                if all(abs(frame_no - pf) > total_frames * 0.06 for pf, _ in picked):
+                    picked.append((frame_no, (cand_frame, cand_face)))
+                if len(picked) >= 4:
+                    break
+            names = []
+            for i, (_fno, (cand_frame, cand_face)) in enumerate(picked, 1):
+                img = cand_frame
+                if cand_face is not None:
+                    fx, fy, fw, fh = cand_face
+                    cx = fx + fw / 2
+                    crop_h = min(height, fh * 2.7); crop_w = min(width, crop_h * 0.92)
+                    x0 = int(max(0, min(width - crop_w, cx - crop_w / 2)))
+                    y0 = int(max(0, min(height - crop_h, fy - crop_h * 0.16)))
+                    if y0 > fy - fh * 0.25:
+                        y0 = int(max(0, fy - fh * 0.25))
+                    img = img[y0:int(y0 + crop_h), x0:int(x0 + crop_w)]
+                name = f"Sermon_Thumbnail_Moment_{i}.jpg"
+                cv2.imwrite(str(Path(moments_dir) / name), img,
+                            [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+                names.append(name)
+            return names or True
         return True
     except Exception:
         return False

@@ -1212,13 +1212,15 @@ def long_video_filter(src, duration, preview=False):
     Hintergrund aus dem Video selbst statt schwarzer Balken."""
     fades = video_fade_filter(duration)
     w, h = PREVIEW_LONG_SIZE if preview else FINAL_LONG_SIZE
+    # Vorschau schnell skalieren (wie im Tracking-Pfad), final bleibt Lanczos.
+    scale_flags = "fast_bilinear" if preview else "lanczos"
     size = probe_video_size(src)
     if size and abs(size[0] / max(1, size[1]) - 16 / 9) < 0.02:
-        return (f"[0:v]scale={w}:{h}:flags=lanczos,setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709" + fades + "[vout]")
+        return (f"[0:v]scale={w}:{h}:flags={scale_flags},setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709" + fades + "[vout]")
     # Immer voll ausgefülltes 16:9: Quelle füllend skalieren und mittig
     # beschneiden statt Balken – das Bild füllt den ganzen Rahmen.
     return (
-        f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,"
+        f"[0:v]scale={w}:{h}:force_original_aspect_ratio=increase:flags={scale_flags},"
         f"crop={w}:{h},setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
         + fades + "[vout]"
     )

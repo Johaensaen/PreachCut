@@ -735,6 +735,11 @@
                 <p id="more-shorts-status" class="text-[11px] text-slate-500"></p>
             </div>
 
+            <div id="thumbnail-moments-wrap" class="space-y-2 hidden">
+                <h3 class="review-section-title">😊 Sprecher-Moment <span>antippen – Thumbnails werden daraus neu erstellt</span></h3>
+                <div id="thumbnail-moments-list" class="review-thumb-grid"></div>
+            </div>
+
             <div id="thumbnail-variants-wrap" class="space-y-2 hidden">
                 <h3 class="review-section-title">🖼️ Thumbnail-Varianten <span>anklicken zum Auswählen</span></h3>
                 <div id="thumbnail-variants-list" class="review-thumb-grid"></div>
@@ -838,6 +843,7 @@
             document.getElementById('srt-download-link').classList.toggle('hidden', !plan.subtitles);
             renderRenderedShorts(plan.rendered_shorts || []);
             renderThumbnailVariants(plan.thumbnail_variants || [], plan.thumbnail_selected);
+                        renderThumbnailMoments(plan.thumbnail_moments || []);
             renderQcReport(plan.qc_report || []);
             refreshPreviews(true, plan);
             document.getElementById('agent-result-card').classList.remove('hidden');
@@ -2478,6 +2484,48 @@
             } catch (e) { showErrorPopup(e); }
         }
 
+        function renderThumbnailMoments(moments) {
+            const wrap = document.getElementById('thumbnail-moments-wrap');
+            const list = document.getElementById('thumbnail-moments-list');
+            list.innerHTML = '';
+            if (!moments || !moments.length) { wrap.classList.add('hidden'); return; }
+            wrap.classList.remove('hidden');
+            moments.forEach((file, i) => {
+                const box = document.createElement('button');
+                box.type = 'button';
+                box.className = 'text-left space-y-1.5 p-2 rounded-xl border border-slate-800 bg-slate-900 hover:border-emerald-500';
+                const img = document.createElement('img');
+                img.src = `/output/${file}?inline=1&t=${Date.now()}`;
+                img.alt = `Sprecher-Moment ${i + 1}`;
+                img.className = 'w-full rounded-lg object-cover';
+                const title = document.createElement('p');
+                title.className = 'text-xs font-bold text-white';
+                title.textContent = `Moment ${i + 1}${i === 0 ? ' · beste Bewertung' : ''}`;
+                box.append(img, title);
+                box.addEventListener('click', () => useThumbnailMoment(file));
+                list.appendChild(box);
+            });
+        }
+
+        async function useThumbnailMoment(file) {
+            const status = document.getElementById('thumb-regen-status');
+            status.textContent = 'Thumbnails werden aus diesem Moment erstellt …';
+            try {
+                const jid = SID + '_thumb_moment_' + Date.now();
+                await apiJson('/thumbnail-generate', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sid: SID, jid, moment_file: file,
+                        thumb_title: document.getElementById('yt-title-input')?.value.trim() || 'Predigt' })
+                });
+                pollJob(jid, data => {
+                    if (data.state !== 'done') return;
+                    renderThumbnailVariants(data.thumbnail_variants || [], (data.thumbnail_variants || [])[0]?.file);
+                    refreshPreviews(false);
+                    status.textContent = 'Thumbnails aus gewähltem Moment erstellt.';
+                });
+            } catch (e) { showErrorPopup(e); }
+        }
+
         function renderThumbnailVariants(variants, selected) {
             const wrap = document.getElementById('thumbnail-variants-wrap');
             const list = document.getElementById('thumbnail-variants-list');
@@ -3214,6 +3262,7 @@
                     document.getElementById('srt-download-link').classList.toggle('hidden', !plan.subtitles);
                     renderRenderedShorts(plan.rendered_shorts || []);
                     renderThumbnailVariants(plan.thumbnail_variants || [], plan.thumbnail_selected);
+                        renderThumbnailMoments(plan.thumbnail_moments || []);
                     renderQcReport(plan.qc_report || []);
                     refreshPreviews(true, plan);
                     const card = document.getElementById('agent-result-card');
