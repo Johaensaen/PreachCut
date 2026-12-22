@@ -452,6 +452,40 @@ def detect_slide_bounds(source, ffmpeg, start, duration):
         return None
 
 
+def detect_slide_rect(source, ffmpeg, start, duration):
+    """Folien-Rechteck (links, oben, rechts, unten als Anteile) oder None."""
+    try:
+        import cv2
+        cap = cv2.VideoCapture(str(source))
+        if not cap.isOpened():
+            return None
+        rects = []
+        for i in range(5):
+            t = start + duration * (0.15 + 0.7 * i / 4)
+            cap.set(cv2.CAP_PROP_POS_MSEC, max(0.0, t) * 1000.0)
+            ok, frame = cap.read()
+            if not ok or frame is None:
+                continue
+            small = cv2.resize(frame, (320, 180))
+            gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+            hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
+            slide_px = (gray > 195) | ((hsv[:, :, 1] > 70) & (hsv[:, :, 2] > 60))
+            cols = slide_px.mean(axis=0) > 0.35
+            rows = slide_px.mean(axis=1) > 0.35
+            def span(mask):
+                idx = [i for i, v in enumerate(mask) if v]
+                return (min(idx), max(idx) + 1) if idx else None
+            cs, rs = span(cols), span(rows)
+            if cs and rs and (cs[1] - cs[0]) / 320 > 0.16 and (rs[1] - rs[0]) / 180 > 0.16:
+                rects.append((cs[0] / 320, rs[0] / 180, cs[1] / 320, rs[1] / 180))
+        cap.release()
+        if len(rects) < 2:
+            return None
+        return tuple(sorted(r[i] for r in rects)[len(rects) // 2] for i in range(4))
+    except Exception:
+        return None
+
+
 def clamp_centers_to_slide(centers, slide_bounds, crop_frac=0.32):
     """Person nur bis zur Folien-Kante verfolgen: Der 9:16-Ausschnitt
     darf die Folie höchstens als kleinen Randstreifen zeigen."""

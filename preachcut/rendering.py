@@ -844,7 +844,37 @@ def logo_corner_overlay(session_dir, active_dur):
     return (png, 0.5, max(1.0, active_dur - 0.5))
 
 
-def verse_lower_third_overlays(segments, session_dir, trim_start, active_dur):
+def render_verse_panel_over_pip(ref, text, rect, out_path):
+    """Eigenes lesbares Vers-Panel exakt über der kleinen Original-Folie
+    (Bild-in-Bild rechts unten) – ersetzt die schlecht lesbare Kopie."""
+    from PIL import Image, ImageDraw
+    brand = get_brand()
+    bg_rgb = hex_to_rgb(brand.get("colors", {}).get("short_bg"), (15, 23, 42))
+    fg_rgb = hex_to_rgb(brand.get("colors", {}).get("short_fg"), (248, 250, 252))
+    accent_rgb = hex_to_rgb(brand.get("colors", {}).get("secondary"), (56, 189, 248))
+    img = Image.new("RGBA", (1920, 1080), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    x0, y0 = int(rect[0] * 1920), int(rect[1] * 1080)
+    x1, y1 = int(rect[2] * 1920), int(rect[3] * 1080)
+    draw.rectangle((x0, y0, x1, y1), fill=bg_rgb + (255,))
+    draw.rectangle((x0, y0, x0 + 10, y1), fill=accent_rgb + (255,))
+    pad = 36
+    ref_font = load_pillow_font(40, bold=True)
+    text_font = load_pillow_font(33, bold=False)
+    draw.text((x0 + pad, y0 + 26), str(ref or "").strip(), fill=accent_rgb, font=ref_font)
+    lines = wrap_text_lines(draw, " ".join(str(text or "").split()), text_font,
+                            (x1 - x0) - pad * 2, max_lines=7)
+    y = y0 + 92
+    for line in lines:
+        if y > y1 - 52:
+            break
+        draw.text((x0 + pad, y), line, fill=fg_rgb, font=text_font)
+        y += 44
+    img.save(str(out_path), format="PNG")
+    return out_path
+
+
+def verse_lower_third_overlays(segments, session_dir, trim_start, active_dur, src=None):
     """Lower-Third-Overlays für erkannte Bibelstellen vorbereiten.
 
     Gibt eine Liste (png_path, start_rel, end_rel) zurück. Stellen, deren
@@ -856,17 +886,34 @@ def verse_lower_third_overlays(segments, session_dir, trim_start, active_dur):
     overlays, last_end = [], -10.0
     for seg in segments or []:
         ref = str(seg.get("ref") or "").strip()
-        if not ref or ref.lower().startswith("tag:") or seg.get("slide_present_in_video"):
+        if not ref or ref.lower().startswith("tag:"):
             continue
+        pip_rect = None
+        if seg.get("slide_present_in_video"):
+            # Bildfüllende Folie: nichts darüber (gut lesbar).
+            # Kleine Folie (Bild-in-Bild): eigenes Panel exakt darüber.
+            if src is None:
+                continue
+            rect = media_ai.detect_slide_rect(src, get_ffmpeg(),
+                                              float(seg.get("t") or 0.0), 8.0)
+            if not rect or (rect[2] - rect[0] > 0.75 and rect[3] - rect[1] > 0.75):
+                continue
+            pip_rect = rect
         start = float(seg.get("t") or 0.0) - trim_start
         if start < 1.0 or start > active_dur - 3.0 or start < last_end + 4.0:
             continue
         text = str(seg.get("text") or "")
-        duration = min(9.0, max(5.0, 3.5 + len(text) / 28.0))
+        duration = min(14.0, max(8.0, 3.5 + len(text) / 20.0)) if pip_rect \
+            else min(9.0, max(5.0, 3.5 + len(text) / 28.0))
         end = min(active_dur - 0.7, start + duration)
         png = Path(session_dir) / f"lower_third_{len(overlays) + 1}.png"
         try:
-            render_verse_lower_third(ref, text, png)
+            if pip_rect:
+                render_verse_panel_over_pip(ref, text, pip_rect, png)
+                print(f"[Langversion] Kleine Folie bei {pip_rect[0]:.2f},{pip_rect[1]:.2f}: "
+                      "eigenes Vers-Panel darüber.", flush=True)
+            else:
+                render_verse_lower_third(ref, text, png)
         except Exception:
             continue
         overlays.append((png, round(start, 2), round(end, 2)))
@@ -1245,7 +1292,7 @@ def render_long_video(src, out_main, trim_start, active_dur, job, ui_lang, start
     ff = get_ffmpeg()
     profile = get_quality_profile(preview=preview)
     audio_filter = build_audio_filter(src, trim_start, active_dur, job=job)
-    overlays = verse_lower_third_overlays(segments, session_dir, trim_start, active_dur) \
+    overlays = verse_lower_third_overlays(segments, session_dir, trim_start, active_dur, src=src) \
         if session_dir else []
     if session_dir:
         for extra in (speaker_lower_third_overlay(session_dir, active_dur),
