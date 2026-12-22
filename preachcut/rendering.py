@@ -981,6 +981,20 @@ def build_thumbnail_variants(best_scene, out_dir, thumb_title, ref="", tpl_path=
 def build_vertical_filter(src, d, clip_start, clip_dur, preview=False):
     settings = get_settings()
     ff = get_ffmpeg()
+    # Bildfüllende Versfolie im Short: Der 9:16-Ausschnitt würde den
+    # Text abschneiden. Stattdessen ruhiger Branding-Hintergrund –
+    # Vers-Karte oben und Untertitel unten bleiben wie gehabt.
+    try:
+        bounds = media_ai.detect_slide_bounds(src, ff, clip_start, clip_dur)
+    except Exception:
+        bounds = None
+    if bounds and bounds[1] - bounds[0] > 0.75:
+        w, h = PREVIEW_SHORT_SIZE if preview else FINAL_SHORT_SIZE
+        bg = (get_brand().get("colors", {}).get("short_bg") or "#0f172a").lstrip("#")
+        print("[Short] Bildfüllende Folie erkannt: wird überdeckt, Vers-Karte + Untertitel bleiben.", flush=True)
+        return (f"crop=ih*9/16:ih:(iw-ow)/2:0,scale={w}:{h}:flags=lanczos,"
+                f"drawbox=x=0:y=0:w=iw:h=ih:color=0x{bg}:t=fill,"
+                "setsar=1,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709")
     if settings.get("face_tracking_enabled", True):
         try:
             allow_dl = bool(settings.get("ai_allow_model_download", False))

@@ -424,8 +424,13 @@ def detect_slide_bounds(source, ffmpeg, start, duration):
             ok, frame = cap.read()
             if not ok or frame is None:
                 continue
-            gray = cv2.cvtColor(cv2.resize(frame, (320, 180)), cv2.COLOR_BGR2GRAY)
-            bright_cols = (gray > 195).mean(axis=0) > 0.55
+            small = cv2.resize(frame, (320, 180))
+            gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+            hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
+            # Folie = große ruhige Fläche: hell ODER gesättigt-einfarbig
+            # (z. B. grüne Versfolie), Spalten mehrheitlich so beschaffen.
+            slide_px = (gray > 195) | ((hsv[:, :, 1] > 70) & (hsv[:, :, 2] > 60))
+            bright_cols = slide_px.mean(axis=0) > 0.55
             # längster zusammenhängender heller Bereich
             best, cur_start = None, None
             for x, val in enumerate(list(bright_cols) + [False]):

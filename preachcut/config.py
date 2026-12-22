@@ -290,9 +290,27 @@ def get_brand():
             v = str(v or "").lstrip("#")
             return tuple(int(v[i:i+2], 16) for i in (0, 2, 4)) if len(v) == 6 else None
         bg, primary = _rgb(colors.get("short_bg")), _rgb(colors.get("primary"))
-        if primary and (not bg or sum(bg) / 3 < 42):
-            h, sat, _v = colorsys.rgb_to_hsv(*(c / 255 for c in primary))
-            r, g, b = colorsys.hsv_to_rgb(h, max(0.55, min(0.85, sat)), 0.34)
+        # Neu ableiten, wenn Hintergrund fast schwarz, farblos/matschig
+        # oder farblich weit weg von der Primärfarbe ist.
+        needs_bg = not bg or sum(bg) / 3 < 42
+        if bg and primary:
+            bh, bs, _bv = colorsys.rgb_to_hsv(*(c / 255 for c in bg))
+            ph, _ps, _pv = colorsys.rgb_to_hsv(*(c / 255 for c in primary))
+            hue_gap = min(abs(bh - ph), 1 - abs(bh - ph))
+            needs_bg = needs_bg or bs < 0.45 or hue_gap > 0.06
+        if primary and needs_bg:
+            h, sat, val = colorsys.rgb_to_hsv(*(c / 255 for c in primary))
+            if val < 0.38:
+                # Primärfarbe schon dunkel: heller Hintergrund (helle
+                # Abstufung derselben Farbe) + dunkle Schrift, damit der
+                # Kontrast hoch bleibt statt dunkel auf dunkel.
+                r, g, b = colorsys.hsv_to_rgb(h, min(0.18, sat * 0.4), 0.94)
+                colors["short_fg"] = "#{:02X}{:02X}{:02X}".format(*primary)
+            else:
+                # Dunkle, satte Abstufung (wie dunkles Petrol/Grün),
+                # kein Matsch: Sättigung anheben, Helligkeit senken.
+                r, g, b = colorsys.hsv_to_rgb(h, max(0.65, min(0.90, sat * 1.15)), 0.30)
+                colors["short_fg"] = "#F8FAFC"
             colors["short_bg"] = "#{:02X}{:02X}{:02X}".format(int(r*255), int(g*255), int(b*255))
     except Exception:
         pass
